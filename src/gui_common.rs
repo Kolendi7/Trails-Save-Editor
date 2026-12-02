@@ -56,7 +56,7 @@ pub struct PickCard<'a> {
 	pub ready: bool,
 }
 
-pub fn picker_card(ui: &Ui, p: &Pal, r: Rect, art_h: f32, c: &PickCard, hovered: bool) {
+pub fn picker_card(ui: &Ui, p: &Pal, r: Rect, art_h: f32, c: &PickCard, hovered: bool) -> Option<Rect> {
 	let hovered = hovered && c.ready;
 	let pt = ui.painter();
 	pt.rect_filled(r, 12, if hovered { p.div2 } else { p.surface });
@@ -86,20 +86,30 @@ pub fn picker_card(ui: &Ui, p: &Pal, r: Rect, art_h: f32, c: &PickCard, hovered:
 	let tx = r.min.x + 20.0;
 	pt.text(Pos2::new(tx, ar.max.y + 18.0), Align2::LEFT_TOP, c.arc, f_semi(11.0), if !c.ready { p.muted } else if p.dark { c.color } else { over(p.text, c.color, 0.4) });
 	pt.text(Pos2::new(tx, ar.max.y + 36.0), Align2::LEFT_TOP, c.title, f_semi(19.0), if c.ready { p.text } else { p.muted });
-	let pill = if !c.ready {
-		"Not available yet"
-	} else if c.selected {
-		"Selected"
-	} else {
-		"Open saves"
-	};
-	let pw = ui.fonts(|f| f.layout_no_wrap(pill.to_string(), f_body(12.5), p.text).size().x) + 28.0;
-	let pr = Rect::from_min_size(Pos2::new(tx, r.max.y - 38.0), Vec2::new(pw, 26.0));
 	let on = c.selected && c.ready;
-	pt.rect(pr, 13, if on { p.sel } else { p.bg }, Stroke::new(1.0_f32, if on { c.color } else { p.div }), StrokeKind::Inside);
-	pt.text(pr.center(), Align2::CENTER_CENTER, pill, f_body(12.5), if c.ready { p.text } else { p.muted });
+	let mut go = None;
+	if !c.ready {
+		pt.text(Pos2::new(tx, r.max.y - 25.0), Align2::LEFT_CENTER, "Not available yet", f_body(12.5), p.muted);
+	} else if on {
+		let label = "Continue";
+		let tw = ui.fonts(|f| f.layout_no_wrap(label.to_string(), f_semi(14.0), p.on_accent).size().x);
+		let br = Rect::from_min_max(Pos2::new(r.max.x - 20.0 - tw - 44.0, r.max.y - 44.0), Pos2::new(r.max.x - 16.0, r.max.y - 12.0));
+		let hot = ui.rect_contains_pointer(br);
+		pt.rect_filled(br, 9, if hot { p.accent_strong } else { p.accent });
+		pt.text(Pos2::new(br.min.x + 14.0, br.center().y), Align2::LEFT_CENTER, label, f_semi(14.0), p.on_accent);
+		paint_arrow_right(pt, Pos2::new(br.max.x - 18.0, br.center().y), p.on_accent);
+		go = Some(br);
+	}
 	let stroke = if on || hovered { Stroke::new(2.0_f32, c.color) } else { Stroke::new(1.0_f32, p.div) };
 	pt.rect_stroke(r, 12, stroke, StrokeKind::Inside);
+	go
+}
+
+fn paint_arrow_right(pt: &egui::Painter, c: Pos2, col: Color32) {
+	let s = Stroke::new(1.8_f32, col);
+	pt.line_segment([c + Vec2::new(-6.0, 0.0), c + Vec2::new(6.0, 0.0)], s);
+	pt.line_segment([c + Vec2::new(1.5, -4.5), c + Vec2::new(6.0, 0.0)], s);
+	pt.line_segment([c + Vec2::new(1.5, 4.5), c + Vec2::new(6.0, 0.0)], s);
 }
 
 fn picker_image(ui: &Ui, rect: Rect, tex: &egui::TextureHandle, t: f32) {
@@ -265,13 +275,13 @@ pub fn apply_visuals(ctx: &egui::Context, p: &Pal) {
 	}
 	v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.div);
 	v.widgets.noninteractive.bg_fill = p.bg;
-	v.widgets.inactive.bg_fill = p.surface;
+	v.widgets.inactive.bg_fill = p.accent;
 	v.widgets.inactive.weak_bg_fill = p.surface;
 	v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.div);
-	v.widgets.hovered.bg_fill = p.div2;
+	v.widgets.hovered.bg_fill = p.accent_strong.gamma_multiply(0.9);
 	v.widgets.hovered.weak_bg_fill = p.sel;
 	v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.div);
-	v.widgets.active.bg_fill = p.sel;
+	v.widgets.active.bg_fill = p.accent_strong;
 	v.widgets.active.weak_bg_fill = p.sel;
 	v.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
 	v.widgets.open.bg_fill = p.surface;
@@ -285,7 +295,18 @@ pub fn apply_visuals(ctx: &egui::Context, p: &Pal) {
 		s.spacing.button_padding = Vec2::new(10.0, 4.0);
 		s.spacing.interact_size.y = 26.0;
 		s.interaction.selectable_labels = false;
-		s.spacing.scroll = egui::style::ScrollStyle::solid();
+		s.spacing.scroll = egui::style::ScrollStyle {
+			bar_width: 10.0,
+			handle_min_length: 64.0,
+			bar_inner_margin: 4.0,
+			dormant_background_opacity: 1.0,
+			active_background_opacity: 1.0,
+			interact_background_opacity: 1.0,
+			dormant_handle_opacity: 1.0,
+			active_handle_opacity: 1.0,
+			interact_handle_opacity: 1.0,
+			..egui::style::ScrollStyle::solid()
+		};
 		s.text_styles.insert(egui::TextStyle::Body, f_body(14.0));
 		s.text_styles.insert(egui::TextStyle::Button, FontId::new(13.0, FontFamily::Name("num".into())));
 		s.text_styles.insert(egui::TextStyle::Small, f_body(11.5));
@@ -548,7 +569,7 @@ pub fn slot_pick_window(ctx: &egui::Context, p: &Pal, s: &mut SlotPick, backup_n
 			ui.horizontal(|ui| {
 				ui.label(egui::RichText::new("Slot number").font(f_body(14.0)).color(p.muted));
 				ui.add_space(6.0);
-				if ui.add_sized([80.0, 28.0], egui::DragValue::new(&mut s.num).range(s.range.0..=s.range.1).speed(0.2)).changed() {
+				if ui.add_sized([80.0, 28.0], egui::DragValue::new(&mut s.num).range(s.range.0..=s.range.1).speed(0.0)).on_hover_cursor(egui::CursorIcon::Text).changed() {
 					s.scroll = true;
 				}
 				ui.add_space(8.0);
@@ -881,6 +902,26 @@ impl Pics {
 	pub fn pack(&self, ctx: &egui::Context, name: &str, opt: egui::TextureOptions, conv: fn(&image::RgbaImage) -> egui::ColorImage) -> Option<egui::TextureHandle> {
 		self.get(ctx, name, opt, conv, || kiseki_tool::pack::get(name))
 	}
+
+	pub fn pack_sized(&self, ctx: &egui::Context, name: &str, side: f32) -> Option<egui::TextureHandle> {
+		let px = (side * ctx.pixels_per_point()).round().max(8.0) as u32;
+		let key = format!("{name}@{px}");
+		let now = ctx.cumulative_pass_nr();
+		if let Some(p) = self.0.borrow_mut().get_mut(&key) {
+			p.1 = now;
+			return p.0.clone();
+		}
+		let opts = egui::TextureOptions { magnification: egui::TextureFilter::Linear, minification: egui::TextureFilter::Linear, wrap_mode: egui::TextureWrapMode::ClampToEdge, mipmap_mode: None };
+		self.get(ctx, &key, opts, premultiplied, || {
+			let img = image::load_from_memory(&kiseki_tool::pack::get(name)?).ok()?.to_rgba8();
+			let k = px as f32 / img.width().max(img.height()) as f32;
+			let (w, h) = (((img.width() as f32 * k).round() as u32).max(1), ((img.height() as f32 * k).round() as u32).max(1));
+			let small = image::imageops::resize(&img, w, h, image::imageops::FilterType::Lanczos3);
+			let mut out = Vec::new();
+			small.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;
+			Some(out)
+		})
+	}
 }
 
 pub const UV_ALL: Rect = Rect { min: Pos2::ZERO, max: Pos2::new(1.0, 1.0) };
@@ -952,6 +993,10 @@ pub fn list_row(ui: &mut Ui, p: &Pal, h: f32, sel: bool) -> (Rect, Response) {
 	(r, resp.on_hover_cursor(egui::CursorIcon::PointingHand))
 }
 
+pub fn drag_speed(max: f64) -> f64 {
+	(max / 400.0).max(0.05)
+}
+
 pub trait MiddleScroll {
 	fn middle_scroll(self, ui: &Ui) -> Self;
 }
@@ -987,14 +1032,38 @@ impl<R> MiddleScroll for egui::scroll_area::ScrollAreaOutput<R> {
 			self.state.offset.y = (self.state.offset.y + (dy - 12.0 * dy.signum()) * 8.0 * dt).clamp(0.0, end);
 			self.state.store(ui.ctx(), me);
 		}
-		let pt = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, key));
-		pt.circle(from, 13.0, Color32::from_black_alpha(170), Stroke::new(1.5_f32, Color32::from_gray(210)));
-		for s in [-1.0_f32, 1.0] {
-			pt.add(egui::Shape::convex_polygon(vec![from + Vec2::new(-4.0, 4.0 * s), from + Vec2::new(4.0, 4.0 * s), from + Vec2::new(0.0, 9.0 * s)], Color32::from_gray(230), Stroke::NONE));
-		}
-		ui.ctx().set_cursor_icon(egui::CursorIcon::AllScroll);
+		autoscroll_marks(ui.ctx(), from, 12.0);
 		ui.ctx().request_repaint();
 		self
+	}
+}
+
+pub fn autoscroll_marks(ctx: &egui::Context, anchor: Pos2, dead: f32) {
+	let pos = ctx.input(|i| i.pointer.latest_pos());
+	let pt = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("autoscroll_marks")));
+	paint_autoscroll(&pt, anchor, pos, dead);
+	ctx.set_cursor_icon(egui::CursorIcon::None);
+	ctx.request_repaint();
+}
+
+fn paint_autoscroll(pt: &egui::Painter, anchor: Pos2, pos: Option<Pos2>, dead: f32) {
+	let dy = pos.map_or(0.0, |p| p.y - anchor.y);
+	let ink = Color32::from_rgb(22, 32, 74);
+	let tri = |c: Pos2, s: f32, w: f32, h: f32| vec![c + Vec2::new(-w, 0.0), c + Vec2::new(w, 0.0), c + Vec2::new(0.0, h * s)];
+	if dy.abs() <= dead {
+		pt.circle(anchor, 13.0, Color32::WHITE, Stroke::new(1.0_f32, Color32::from_gray(90)));
+		for s in [-1.0_f32, 1.0] {
+			pt.add(egui::Shape::convex_polygon(tri(anchor + Vec2::new(0.0, 5.0 * s), s, 3.5, 4.5), ink, Stroke::NONE));
+		}
+		pt.circle_filled(anchor, 1.8, ink);
+	} else if let Some(p) = pos {
+		let s = dy.signum();
+		let dark = Color32::from_gray(26);
+		pt.circle_stroke(p, 4.0, Stroke::new(3.0_f32, dark));
+		pt.circle_stroke(p, 4.0, Stroke::new(1.5_f32, Color32::WHITE));
+		let t = tri(p + Vec2::new(0.0, 7.5 * s), s, 7.0, 8.0);
+		pt.add(egui::Shape::convex_polygon(t.clone(), Color32::from_rgb(42, 42, 48), Stroke::new(3.0_f32, dark)));
+		pt.add(egui::Shape::closed_line(t, Stroke::new(1.5_f32, Color32::WHITE)));
 	}
 }
 
@@ -1452,7 +1521,7 @@ pub fn combo(ui: &mut Ui, p: &Pal, id: &str, items: &[String], sel: &mut usize, 
 						changed = true;
 					}
 			}
-		});
+		}).middle_scroll(ui);
 	});
 	changed
 }
@@ -1508,7 +1577,7 @@ pub fn file_picker(ui: &mut Ui, p: &Pal, id: &str, files: &[(String, usize)], se
 		g.1.sort_by_key(|&i| short(&files[i].0));
 	}
 	egui::popup::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-		let pw = width.max(320.0) - 12.0;
+		let pw = width.max(480.0) - 12.0;
 		ui.set_width(pw);
 		let mut q: String = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
 		let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text(egui::RichText::new("filter: start typing a name").color(p.muted)).desired_width(pw));
@@ -1518,15 +1587,29 @@ pub fn file_picker(ui: &mut Ui, p: &Pal, id: &str, files: &[(String, usize)], se
 		ui.data_mut(|d| d.insert_temp(filter_id, q.clone()));
 		let ql = q.trim().to_lowercase();
 		ui.add_space(4.0);
-		egui::ScrollArea::vertical().max_height(440.0).show(ui, |ui| {
+		let open_id = popup_id.with("open");
+		let mut opened: std::collections::HashSet<String> = ui.data(|d| d.get_temp(open_id)).unwrap_or_else(|| files.get(sel.wrapping_sub(1)).map(|(k, _)| group(k)).into_iter().collect());
+		egui::ScrollArea::vertical().id_salt("file_list").auto_shrink([false, false]).max_height(600.0).show(ui, |ui| {
 			for (g, list) in &order {
 				let shown: Vec<usize> = list.iter().copied().filter(|&i| ql.is_empty() || short(&files[i].0).to_lowercase().contains(&ql)).collect();
 				if shown.is_empty() {
 					continue;
 				}
-				let (hr, _) = ui.allocate_exact_size(Vec2::new(pw - 14.0, 26.0), Sense::hover());
-				ui.painter().text(Pos2::new(hr.min.x + 4.0, hr.center().y + 2.0), Align2::LEFT_CENTER, format!("{g}  {}", shown.len()), f_semi(12.5), p.muted);
+				let is_open = !ql.is_empty() || opened.contains(g);
+				let (hr, hresp) = ui.allocate_exact_size(Vec2::new(pw - 14.0, 28.0), Sense::click());
+				if hresp.hovered() {
+					ui.painter().rect_filled(hr, 6, p.div2);
+				}
+				ui.painter().text(Pos2::new(hr.min.x + 6.0, hr.center().y + 1.0), Align2::LEFT_CENTER, format!("{} {g}  {}", if is_open { "▾" } else { "▸" }, shown.len()), f_semi(12.5), if hresp.hovered() { p.text } else { p.muted });
 				ui.painter().line_segment([Pos2::new(hr.min.x, hr.max.y - 0.5), Pos2::new(hr.max.x, hr.max.y - 0.5)], Stroke::new(1.0_f32, p.div));
+				if hresp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && ql.is_empty() {
+					if !opened.remove(g) {
+						opened.insert(g.clone());
+					}
+				}
+				if !is_open {
+					continue;
+				}
 				for i in shown {
 					let tw = pw - 14.0;
 					let (r, rr) = ui.allocate_exact_size(Vec2::new(tw, 26.0), Sense::click());
@@ -1546,7 +1629,8 @@ pub fn file_picker(ui: &mut Ui, p: &Pal, id: &str, files: &[(String, usize)], se
 					}
 				}
 			}
-		});
+		}).middle_scroll(ui);
+		ui.data_mut(|d| d.insert_temp(open_id, opened));
 	});
 	changed
 }
@@ -1931,3 +2015,52 @@ pub fn paint_tree(ui: &Ui, p: &Pal, r: Rect, lines: &[TreeLine]) {
 	}
 }
 
+pub fn text_menu(resp: &Response, id: egui::Id, text: &mut String, edit: bool) -> bool {
+	let mut out: Option<(String, usize)> = None;
+	let cur: &str = text;
+	resp.context_menu(|ui| {
+		let ctx = ui.ctx().clone();
+		if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+			ui.close_menu();
+			return;
+		}
+		let mut st = egui::TextEdit::load_state(&ctx, id).unwrap_or_default();
+		let chars: Vec<char> = cur.chars().collect();
+		let (a, b) = st.cursor.char_range().map_or((chars.len(), chars.len()), |r| {
+			let (x, y) = (r.primary.index.min(chars.len()), r.secondary.index.min(chars.len()));
+			(x.min(y), x.max(y))
+		});
+		let sel: String = chars[a..b].iter().collect();
+		let item = |ui: &mut Ui, t: &str, on: bool| ui.add_enabled(on, egui::Button::new(t).frame(false)).clicked();
+		if edit && item(ui, "Cut", a < b) {
+			ctx.copy_text(sel.clone());
+			out = Some((chars[..a].iter().chain(&chars[b..]).collect(), a));
+			ui.close_menu();
+		}
+		if item(ui, "Copy", a < b || !edit) {
+			ctx.copy_text(if a < b { sel.clone() } else { cur.to_string() });
+			ui.close_menu();
+		}
+		if edit && item(ui, "Paste", true) {
+			if let Some(clip) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
+				let clip = clip.replace(['\r', '\n'], " ");
+				let n = clip.chars().count();
+				out = Some((chars[..a].iter().copied().chain(clip.chars()).chain(chars[b..].iter().copied()).collect(), a + n));
+			}
+			ui.close_menu();
+		}
+		if item(ui, "Select all", !chars.is_empty()) {
+			st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(chars.len()))));
+			ctx.memory_mut(|m| m.request_focus(id));
+			st.store(&ctx, id);
+			ui.close_menu();
+		}
+	});
+	let Some((new, at)) = out else { return false };
+	*text = new;
+	let ctx = &resp.ctx;
+	let mut st = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+	st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(at))));
+	st.store(ctx, id);
+	true
+}

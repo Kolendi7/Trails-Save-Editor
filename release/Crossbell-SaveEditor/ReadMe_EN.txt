@@ -30,9 +30,9 @@ Trails from Zero · Trails to Azure (PC, Steam)
        (characters who have joined). Drag a card onto another one, or click two cards, to swap them;
        drag a card into «Can be added» to remove it from the party. Guests (KeA, Renne…) are added
        and removed by the story;
-     • «Items» — the same categories as in the game, with icons and search by name. Untick «Owned only»
+     • «Items» — the same categories as in the game, with icons and search by name. Untick «In inventory»
        to add an item you don't have. «All "0" / "1" / "99"» — applies to every visible item at once;
-     • «Monsters» — Combat Notebook; «System Record» — the game's records;
+     • «Combat» — Combat Notebook; «System Record» — the game's records;
      • «Fishing» — Fishing Note: what is caught, the record and how many times; pale text — where and with what
        to catch it. Azure also has the TOP page with medals (a medal is both the duel victory and the item).
   5. «Save to this slot» — writes the changes to the selected slot. Before that, the slot is copied to the

@@ -6,7 +6,7 @@ fn main() {
 		embed_manifest(new_manifest("TrailsSaveEditor").dpi_awareness(DpiAwareness::PerMonitorV2)).expect("unable to embed manifest");
 		let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
 		let icons = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/icons");
-		for (ico, bin) in [("calvard_save.ico", "Calvard-SaveEditor"), ("crossbell_save.ico", "Crossbell-SaveEditor")] {
+		for (ico, bin) in [("calvard_save.ico", "Calvard-SaveEditor"), ("crossbell_save.ico", "Crossbell-SaveEditor"), ("liberl_save.ico", "Liberl-SaveEditor")] {
 			let stem = ico.trim_end_matches(".ico");
 			match icon_rc(&out, &icons.join(ico), stem) {
 				Some(res) => println!("cargo:rustc-link-arg-bin={bin}={}", res.display()),
@@ -43,7 +43,7 @@ fn versions() {
 		seen.push(name);
 	}
 	println!("cargo:rustc-env=VER_SUFFIX={suffix}");
-	for need in ["CALVARDSAVEEDITOR", "CROSSBELLSAVEEDITOR"] {
+	for need in ["CALVARDSAVEEDITOR", "CROSSBELLSAVEEDITOR", "LIBERLSAVEEDITOR"] {
 		assert!(seen.iter().any(|s| s == need), "versions.txt has no version for {need}");
 	}
 }

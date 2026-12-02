@@ -683,7 +683,7 @@ impl App {
 			let s = self.slots.iter().find(|s| s.name == name);
 			used.insert(n, UsedSlot { title: s.map(|s| if s.chapter.is_empty() { s.title.clone() } else { s.chapter.clone() }).unwrap_or_default(), when: s.map(|s| s.when.clone()).unwrap_or_default(), locked: s.is_none() });
 		}
-		self.slot_pick = Some(SlotPick::new((0, 999), used));
+		self.slot_pick = Some(SlotPick::new((0, 224), used));
 	}
 
 	fn save_to(&mut self, num: u32) {
@@ -756,7 +756,7 @@ impl App {
 				apply_visuals(ctx, &self.pal);
 				self.save_settings();
 			}
-			if small_button(&mut r, &p, "About", Some("info"), 28.0, true, p.muted).clicked() {
+			if small_button(&mut r, &p, "About", Some("info"), 28.0, true, p.text).clicked() {
 				self.about = true;
 			}
 		}
@@ -784,7 +784,11 @@ impl App {
 				let r = Rect::from_min_size(Pos2::new(x0 + (i % cols) as f32 * (card_w + gap), top + (i / cols) as f32 * (card_h + gap)), Vec2::new(card_w, card_h));
 				let resp = ui.interact(r, ui.id().with(("game", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
 				let on = self.pick_game == Some(i);
-				picker_card(ui, &p, r, art_h, &PickCard { cover: covers[i].as_ref(), arc: ARC[i], title: g.1, color: ACCENT[i], selected: on, ready: true }, resp.hovered());
+				if let Some(go) = picker_card(ui, &p, r, art_h, &PickCard { cover: covers[i].as_ref(), arc: ARC[i], title: g.1, color: ACCENT[i], selected: on, ready: true }, resp.hovered())
+					&& ui.interact(go, ui.id().with(("go", i)), Sense::click()).clicked()
+				{
+					open = Some(i);
+				}
 				if resp.hovered() {
 					hovered = Some(i);
 				}
@@ -799,35 +803,7 @@ impl App {
 			self.hover_game = hovered;
 			ctx.request_repaint();
 		}
-		let fx0 = x0;
-		match self.pick_game {
-			Some(i) => {
-				ui.painter().text(Pos2::new(fx0, foot.center().y - 9.0), Align2::LEFT_CENTER, "Selected", f_body(11.5), p.muted);
-				ui.painter().text(Pos2::new(fx0, foot.center().y + 9.0), Align2::LEFT_CENTER, GAMES[i].1, f_semi(15.0), p.text);
-			}
-			None => {
-				ui.painter().text(Pos2::new(fx0, foot.center().y), Align2::LEFT_CENTER, "Back up your save files before editing. This is an unofficial fan tool.", f_body(13.0), p.muted);
-			}
-		}
-		let br = Rect::from_min_max(Pos2::new(x0, foot.min.y + 14.0), Pos2::new(x0 + cw, foot.max.y - 14.0));
-		let mut b = ui.new_child(egui::UiBuilder::new().max_rect(br).layout(egui::Layout::right_to_left(egui::Align::Center)));
-		b.spacing_mut().item_spacing.x = 10.0;
-		let sel = self.pick_game;
-		if primary_button_icon(&mut b, &p, "Continue", Some("arrow-right"), Vec2::new(150.0, 40.0), 9, f_semi(15.0), sel.is_some()).clicked() {
-			open = sel;
-		}
-		if small_button(&mut b, &p, "Browse save folder…", Some("folder-open"), 40.0, sel.is_some(), p.text).on_hover_text("Choose the save folder of the selected game").clicked()
-			&& let Some(i) = sel
-				&& let Some(dir) = pick_folder_with_files(&default_dir(i), "Save folder (or a file)") {
-					self.set_game(i);
-					let root = if dir.is_file() { dir.ancestors().nth(2).unwrap_or(&dir) } else { &dir };
-					self.dir = root.display().to_string();
-					self.data = None;
-					self.sel = None;
-					self.rescan();
-					self.save_settings();
-					self.shown_title.clear();
-				}
+		ui.painter().text(Pos2::new(x0, foot.center().y), Align2::LEFT_CENTER, "Back up your save files before editing. This is an unofficial fan tool.", f_body(13.0), p.muted);
 		if let Some(i) = open {
 			self.pick_game = Some(i);
 			self.set_game(i);
@@ -883,8 +859,8 @@ impl App {
 					"Save slots are on the left: search by number, Up / Down arrows — next slot. «Browse…» — the save folder or a file; you can also drop a user.dat file onto the window.",
 					"«General» — mira, tokens, difficulty, Total SP and rank, L.G.C., sepith, play time.",
 					"«Party» — drag a card onto another one, or click two cards, to swap them; click a card and then an empty «+» slot to move it. Into «Can be added» — remove from the party.",
-					"«Items» — the amount of any item; untick «Owned only» to add a new one. Click a name for its description, a section title to fold it.",
-					"«Monsters» — the tick logs an enemy or removes it; log achievements follow.",
+					"«Items» — the amount of any item; untick «In inventory» to add a new one. Click a name for its description, a section title to fold it.",
+					"«Battle» — the tick logs an enemy or removes it; log achievements follow.",
 					"«Fishing» (Daybreak II, Horizon) — the tick: caught, rank A; the first row shows gear and all fish. The game derives rank A from the record.",
 					"«Achievements» — click the box: complete / uncheck; right-click a completed one — reward claimed. Click a section title to fold it.",
 					"«Save to new slot» — pick the number; a used slot gets overwritten. The previous save is always copied to «Backups» next to the program (About opens the folder) first.",
@@ -991,7 +967,7 @@ impl App {
 			let (ch, cl, _) = path_field(&mut r, &p, "dir", &mut self.dir, 36.0, &hint, "Browse…", false, true);
 			let br = Rect::from_min_size(Pos2::new(x0 + w - 360.0, y - 4.0), Vec2::new(360.0, 22.0));
 			let mut b = ui.new_child(egui::UiBuilder::new().max_rect(br).layout(egui::Layout::right_to_left(egui::Align::Center)));
-			if small_button(&mut b, &p, "Select game", Some("switch"), 22.0, true, p.muted).on_hover_text("Back to game selection").clicked() {
+			if small_button(&mut b, &p, "Select game", Some("switch"), 22.0, true, p.text).on_hover_text("Back to game selection").clicked() {
 				self.save_settings();
 				self.game = None;
 				self.status.clear();
@@ -1021,10 +997,10 @@ impl App {
 				apply_visuals(ctx, &self.pal);
 				self.save_settings();
 			}
-			if small_button(&mut r, &p, "About", Some("info"), 26.0, true, p.muted).clicked() {
+			if small_button(&mut r, &p, "About", Some("info"), 26.0, true, p.text).clicked() {
 				self.about = true;
 			}
-			if small_button(&mut r, &p, "Tips", Some("help"), 26.0, true, p.muted).clicked() {
+			if small_button(&mut r, &p, "Tips", Some("help"), 26.0, true, p.text).clicked() {
 				self.tips = true;
 			}
 		}
@@ -1062,7 +1038,7 @@ impl App {
 					} else if resp.hovered() {
 						ui.painter().rect_filled(r, 7, p.div2.gamma_multiply(0.6));
 					}
-					ui.painter().text(Pos2::new(r.min.x + 10.0, r.min.y + 13.0), Align2::LEFT_CENTER, &s.name, f_mono(12.0), p.muted);
+					ui.painter().text(Pos2::new(r.min.x + 10.0, r.min.y + 13.0), Align2::LEFT_CENTER, slot_label(&s.name), f_mono(12.0), p.muted);
 					ui.painter().text(Pos2::new(r.max.x - 10.0, r.min.y + 11.0), Align2::RIGHT_CENTER, &s.when, f_body(11.5), p.muted);
 					let w = r.width() - 20.0;
 					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 24.0), Vec2::new(w, 18.0)), &s.title, f_semi(13.5), p.text, Align2::LEFT_CENTER);
@@ -1089,7 +1065,7 @@ impl App {
 			ui.painter().text(right.center(), Align2::CENTER_CENTER, "Select a slot on the left", f_body(14.0), p.muted);
 		} else {
 			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(right.min, Vec2::new(right.width(), 36.0))));
-			let tabs: &[(usize, &'static str)] = &[(0, "General"), (1, "Party"), (2, "Items"), (3, "Monsters"), (5, "Fishing"), (4, "Achievements")];
+			let tabs: &[(usize, &'static str)] = &[(0, "General"), (1, "Party"), (2, "Items"), (3, "Battle"), (5, "Fishing"), (4, "Achievements")];
 			let tabs: Vec<_> = tabs.iter().filter(|t| t.0 != 5 || self.has_fishing()).collect();
 			let mut k = tabs.iter().position(|t| t.0 == self.tab).unwrap_or(0);
 			segmented(&mut r, &p, "tab", &tabs.iter().map(|t| t.1).collect::<Vec<_>>(), &mut k, None, 36.0, 9, f_body(14.0), &[]);
@@ -1163,7 +1139,7 @@ impl App {
 						ui.horizontal(|ui| {
 							name(ui, "Mira");
 							let mut mira = save::u32_at(d, g.mira);
-							if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut mira).clamp_existing_to_range(false).range(0..=9_999_999).speed(0.0)).changed() {
+							if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut mira).clamp_existing_to_range(false).range(0..=9_999_999).speed(drag_speed(9_999_999 as f64))).changed() {
 								save::set_u32(d, g.mira, mira);
 							}
 						});
@@ -1171,7 +1147,7 @@ impl App {
 							ui.horizontal(|ui| {
 								name(ui, g.token_name);
 								let mut v = save::u32_at(d, o);
-								if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=9_999_999).speed(0.0)).changed() {
+								if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=9_999_999).speed(drag_speed(9_999_999 as f64))).changed() {
 									save::set_u32(d, o, v);
 								}
 							});
@@ -1180,7 +1156,7 @@ impl App {
 							ui.horizontal(|ui| {
 								name(ui, "Tokens");
 								let mut v = save::u32_at(d, o);
-								if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=9_999_999).speed(0.0)).changed() {
+								if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=9_999_999).speed(drag_speed(9_999_999 as f64))).changed() {
 									save::set_u32(d, o, v);
 								}
 							});
@@ -1220,7 +1196,7 @@ impl App {
 					let mut sp = save::total_sp(g, d);
 					let can = save::any_quest_done(g, d);
 					let top = g.ranks.last().map_or(9_999, |r| r.1).max(sp);
-					let r = ui.add_enabled_ui(can, |ui| ui.add_sized([FW, 26.0], egui::DragValue::new(&mut sp).clamp_existing_to_range(false).range(0..=top).speed(0.0))).inner;
+					let r = ui.add_enabled_ui(can, |ui| ui.add_sized([FW, 26.0], egui::DragValue::new(&mut sp).clamp_existing_to_range(false).range(0..=top).speed(drag_speed(top as f64)))).inner;
 					if r.changed() {
 						save::set_total_sp(g, d, sp);
 					}
@@ -1250,7 +1226,7 @@ impl App {
 						});
 						let o = g.sepith + k * 4;
 						let mut v = save::u32_at(d, o);
-						if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=99_999).speed(0.0)).changed() {
+						if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=99_999).speed(drag_speed(99_999 as f64))).changed() {
 							save::set_u32(d, o, v);
 						}
 						if k % 2 == 1 {
@@ -1264,9 +1240,9 @@ impl App {
 				ui.horizontal(|ui| {
 					name(ui, "Playtime");
 					let mut ch = false;
-					ch |= ui.add_sized([64.0, 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(0.0)).changed();
-					ch |= ui.add_sized([64.0, 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(0.0)).changed();
-					ch |= ui.add_sized([64.0, 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(0.0)).changed();
+					ch |= ui.add_sized([64.0, 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(drag_speed(9_999 as f64))).changed();
+					ch |= ui.add_sized([64.0, 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(drag_speed(59 as f64))).changed();
+					ch |= ui.add_sized([64.0, 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(drag_speed(59 as f64))).changed();
 					if ch {
 						save::set_playtime(g, d, (h * 3600 + m * 60 + s) as f64 + t.fract());
 					}
@@ -1308,7 +1284,7 @@ impl App {
 									});
 								});
 								let top = g.lgc_steps[k].last().copied().unwrap_or(99_999_999).max(v);
-								if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=top).speed(0.0)).changed() {
+								if ui.add_sized([FW, 26.0], egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=top).speed(drag_speed(top as f64))).changed() {
 									save::set_lgc(g, d, k, v);
 									save::give_mare_form(g, d, k);
 								}
@@ -1403,9 +1379,9 @@ impl App {
 		egui::ScrollArea::vertical().id_salt("lineup").auto_shrink([false, false]).show(ui, |ui| {
 			let tag = |c: u32, zone: u8| {
 				if c == 0 {
-					"always in party"
+					"can't be removed"
 				} else if unjoined.contains(&c) {
-					"hasn't joined"
+					"not in the story yet"
 				} else if g.npc_guests.contains(&c) {
 					"guest, AI-controlled"
 				} else {
@@ -1579,7 +1555,11 @@ impl App {
 		let lw = (ui.available_width() * 0.3).clamp(250.0, 340.0);
 		let diff = self.mon_diff.unwrap_or_else(|| save::difficulty(g, d).0.min(4));
 		let pics = &self.pics;
-		let pic = |name: &str| if name.is_empty() { None } else { pics.pack(ctx, &format!("{}/ui/mons/{name}.webp", g.dir), FACE_TEX, premultiplied) };
+		let pic = |name: &str, side: f32| if name.is_empty() { None } else { pics.pack_sized(ctx, &format!("{}/ui/mons/{name}.webp", g.dir), side) };
+		let fit = |r: Rect, t: &egui::TextureHandle| {
+			let sz = t.size_vec2() / ctx.pixels_per_point();
+			Rect::from_center_size(r.center(), sz)
+		};
 		let levels = |m: &save::Mon, e: &save::Enemy| match save::mon_level(g, d, m.id) {
 			Some(l) => {
 				let b = if l > 0 && save::mon_logged(g, d, m.id) { l as u32 } else { e.level };
@@ -1609,17 +1589,15 @@ impl App {
 								let (r, resp) = list_row(ui, &p, ROW - 4.0, sel == i);
 								let x = r.left() + 4.0;
 								let ir = Rect::from_min_size(Pos2::new(x, r.center().y - 19.0), Vec2::splat(38.0));
-								match e.and_then(|e| pic(&e.pic)) {
+								match e.and_then(|e| pic(&e.pic, 38.0)) {
 									Some(t) => {
-										ui.painter().image(t.id(), ir, UV_ALL, Color32::WHITE);
+										ui.painter().image(t.id(), fit(ir, &t), UV_ALL, Color32::WHITE);
 									}
 									None => {
 										ui.painter().rect_filled(ir, 4, p.div);
 									}
 								}
-								let lv = e.map_or(String::new(), |e| levels(m, e).0.to_string());
-								ui.painter().text(Pos2::new(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, &lv, f_num(13.0), p.muted);
-								let tr_ = Rect::from_min_max(Pos2::new(x + 46.0, r.top()), Pos2::new(r.right() - 34.0, r.bottom()));
+								let tr_ = Rect::from_min_max(Pos2::new(x + 46.0, r.top()), Pos2::new(r.right() - 8.0, r.bottom()));
 								paint_text_clipped(ui, tr_, &m.name, f_body(15.0), if on { p.text } else { p.muted }, Align2::LEFT_CENTER);
 								if resp.clicked() {
 									sel = i;
@@ -1662,7 +1640,8 @@ impl App {
 							ui.add_space(6.0);
 							ui.label(egui::RichText::new(&m.name).font(f_semi(24.0)).color(p.text));
 							ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-								ui.label(egui::RichText::new(if base > 0 { base.to_string() } else { "—".into() }).font(f_num(30.0)).color(p.text));
+								let lv = if !on { "?".to_string() } else if base > 0 { base.to_string() } else { "—".into() };
+								ui.label(egui::RichText::new(lv).font(f_num(30.0)).color(p.text));
 								ui.label(egui::RichText::new("Base Lv.").font(f_body(13.0)).color(p.muted));
 							});
 						});
@@ -1672,14 +1651,16 @@ impl App {
 							return;
 						};
 						let n = save::enemy_nums(&self.btl, e, diff, x);
+						let q = |v: u32| if on { v.to_string() } else { "?".to_string() };
 						egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
 							let narrow = ui.available_width() < 560.0;
 							let side = if narrow { 200.0 } else { 250.0 };
 							let left = |ui: &mut egui::Ui| {
 								ui.set_width(side);
-								match pic(&e.pic) {
+								match pic(&e.pic, side) {
 									Some(t) => {
-										ui.add(egui::Image::new((t.id(), Vec2::splat(side))).fit_to_exact_size(Vec2::splat(side)));
+										let (r, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+										ui.painter().image(t.id(), fit(r, &t), UV_ALL, Color32::WHITE);
 									}
 									None => {
 										let (r, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
@@ -1691,7 +1672,7 @@ impl App {
 									ui.horizontal(|ui| {
 										ui.label(egui::RichText::new(k).font(if big { f_semi(15.0) } else { f_body(14.0) }).color(c));
 										ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-											ui.label(egui::RichText::new(v.to_string()).font(f_num(if big { 20.0 } else { 15.0 })).color(p.text));
+											ui.label(egui::RichText::new(q(v)).font(f_num(if big { 20.0 } else { 15.0 })).color(p.text));
 										});
 									});
 								};
@@ -1720,36 +1701,34 @@ impl App {
 										let (br, _) = ui.allocate_exact_size(Vec2::new(bw, 20.0), Sense::hover());
 										let bar = Rect::from_center_size(br.center(), Vec2::new(bw, 8.0));
 										ui.painter().rect_filled(bar, 4, p.div);
-										ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bw * (v.clamp(0, 200) as f32 / 200.0), 8.0)), 4, c);
-										let vc = if v > 100 { p.ok_strong } else if v < 100 { p.warn } else { p.text };
+										if on {
+											ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bw * (v.clamp(0, 200) as f32 / 200.0), 8.0)), 4, c);
+										}
+										let vc = if !on { p.text } else if v > 100 { p.ok_strong } else if v < 100 { p.warn } else { p.text };
 										ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-											ui.label(egui::RichText::new(v.to_string()).font(f_num(16.0)).color(vc));
+											ui.label(egui::RichText::new(if on { v.to_string() } else { "?".into() }).font(f_num(16.0)).color(vc));
 										});
 									});
 								}
 								cap(ui, "Sepith Gained");
-								const SN: [(&str, [u8; 3]); 8] = [("Earth", [201, 138, 46]), ("Water", [58, 127, 208]), ("Fire", [208, 74, 58]), ("Wind", [58, 163, 90]), ("Time", [70, 70, 80]), ("Space", [201, 169, 46]), ("Mirage", [150, 150, 170]), ("Mass", [215, 215, 220])];
-								egui::Grid::new("msep").num_columns(2).spacing([28.0, 4.0]).min_col_width((ui.available_width() - 28.0) / 2.0).show(ui, |ui| {
-									for row in 0..4 {
-										for k in [row, row + 4] {
-											let (t, [r, g_, b]) = SN[k];
-											ui.horizontal(|ui| {
-												let (cr, _) = ui.allocate_exact_size(Vec2::new(10.0, 16.0), Sense::hover());
-												ui.painter().rect(cr, 2, Color32::from_rgb(r, g_, b), Stroke::new(1.0_f32, p.div2), StrokeKind::Inside);
-												ui.label(egui::RichText::new(t).font(f_body(15.0)).color(p.text));
-												ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-													ui.label(egui::RichText::new(e.sepith[k].to_string()).font(f_num(15.0)).color(p.text));
-												});
-											});
+								egui::Grid::new("msep").num_columns(4).spacing([18.0, 6.0]).show(ui, |ui| {
+									for (k, v) in e.sepith.iter().enumerate() {
+										ui.horizontal(|ui| {
+											atlas_cell(ui, &atlas, Some(save::cells::SEPITH + k as u32), 24.0);
+											ui.label(egui::RichText::new(q(*v)).font(f_num(15.0)).color(if *v > 0 || !on { p.text } else { p.muted }));
+										})
+										.response
+										.on_hover_text(SEPITH[k]);
+										if k % 4 == 3 {
+											ui.end_row();
 										}
-										ui.end_row();
 									}
 								});
 								cap(ui, "Items Gained");
-								if e.items.is_empty() {
-									ui.label(egui::RichText::new("—").font(f_body(14.0)).color(p.muted));
+								if e.items.is_empty() || !on {
+									ui.label(egui::RichText::new(if on { "—" } else { "?" }).font(f_body(14.0)).color(p.muted));
 								}
-								for &(id, rate) in &e.items {
+								for &(id, rate) in e.items.iter().filter(|_| on) {
 									ui.horizontal(|ui| {
 										match self.items.iter().find(|it| it.id == id) {
 											Some(it) => {
@@ -1765,8 +1744,7 @@ impl App {
 								}
 								ui.add_space(14.0);
 								let area = if m.ex { format!("{} · EX", m.group_name) } else { m.group_name.clone() };
-								let txt = if on { "in the log — recorded" } else { "in the log — not recorded" };
-								ui.label(egui::RichText::new(format!("{area} · {txt}")).font(f_body(13.0)).color(p.muted));
+								ui.label(egui::RichText::new(area).font(f_body(13.0)).color(p.muted));
 							};
 							if narrow {
 								left(ui);
@@ -1792,7 +1770,10 @@ impl App {
 		let d = self.data.as_mut().unwrap();
 		let logged_before = save::mons_logged_count(g, d, &self.mons);
 		for (i, on) in set {
-			let lv = save::area_level(g, d, &self.mons, self.mons[i].group);
+			let lv = match self.enemies.get(&self.mons[i].id) {
+				Some(e) if e.level > 0 => e.level.min(u16::MAX as u32) as u16,
+				_ => save::area_level(g, d, &self.mons, self.mons[i].group),
+			};
 			save::set_mon_logged(g, d, &self.mons[i], on, lv);
 		}
 		let before: Vec<u8> = self.achs.iter().map(|a| save::ach_state(g, d, a.id)).collect();
@@ -1863,7 +1844,7 @@ impl App {
 						.collect();
 					let tip = match st {
 						0 if save::fish_kind(g, a.kind) => "completed on the Fishing tab",
-						0 if a.kind == mons_type => "completed by logging enemies on the Monsters tab",
+						0 if a.kind == mons_type => "completed by logging enemies on the Battle tab",
 						0 => "mark completed (claim the reward in game)",
 						1 => "uncheck (right click — reward claimed)",
 						_ => "back to Completed",
@@ -1937,7 +1918,7 @@ impl App {
 			ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search by name").desired_width(260.0));
 			extra::watch(ui.ctx(), &mut self.search);
 			ui.add_space(12.0);
-			checkbox(ui, &p, &mut self.owned_only, "Owned only", 16.0, f_body(13.0));
+			checkbox(ui, &p, &mut self.owned_only, "In inventory", 16.0, f_body(13.0));
 		});
 		ui.add_space(6.0);
 		let dlc_tab = self.item_tab == g.tabs.len();
@@ -1990,7 +1971,9 @@ impl App {
 				for n in [0u32, 1] {
 					if small_button(ui, &p, &format!("All “{n}”"), None, 26.0, !packs.is_empty(), p.text).clicked() {
 						for &id in &packs {
-							save::set_dlc_opened(g, d, id, n == 1);
+							if let Some(pk) = self.dlcs.iter().find(|pk| pk.id == id) {
+								save::set_dlc(g, d, id, &pk.items, n == 1);
+							}
 						}
 					}
 				}
@@ -2023,8 +2006,8 @@ impl App {
 										w.expansion = 0.0;
 									}
 								}
-								if fc.add_sized(field.size(), egui::DragValue::new(&mut n).clamp_existing_to_range(false).range(0..=1).speed(0.0)).on_hover_text("1 — set received (box opened), 0 — not received (if the DLC is installed in Steam, the game will give the box)").changed() {
-									save::set_dlc_opened(g, d, id, n == 1);
+								if fc.add_sized(field.size(), egui::DragValue::new(&mut n).clamp_existing_to_range(false).range(0..=1).speed(0.0)).on_hover_cursor(egui::CursorIcon::Text).on_hover_text("1 — set received: its items are put into the inventory (even without the DLC); 0 — not received, its items are removed").changed() {
+									save::set_dlc(g, d, id, &pack.items, n == 1);
 								}
 								ui.painter().line_segment([Pos2::new(field.min.x, rect.min.y), Pos2::new(field.min.x, rect.max.y)], Stroke::new(1.0_f32, p.div));
 								ui.painter().rect_stroke(rect, 6, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
@@ -2033,7 +2016,7 @@ impl App {
 					});
 				}
 				ui.add_space(10.0);
-				ui.label(egui::RichText::new("Note: without the downloadable content (DLC), character skins and items will not appear in the game. They can be unlocked separately in the «Key» tab.").font(f_body(13.0)).color(p.muted));
+				ui.label(egui::RichText::new("«1» on a set puts its items into the inventory (costumes go to the «Key» tab), «0» removes them. The DLC doesn't need to be owned.").font(f_body(13.0)).color(p.muted));
 			}).middle_scroll(ui);
 			return;
 		}
@@ -2103,7 +2086,7 @@ impl App {
 					w.expansion = 0.0;
 				}
 			}
-			if fc.add_sized(field.size(), egui::DragValue::new(&mut n).clamp_existing_to_range(false).range(0..=save::item_limit(g, it)).speed(0.0)).changed() {
+			if fc.add_sized(field.size(), egui::DragValue::new(&mut n).clamp_existing_to_range(false).range(0..=save::item_limit(g, it)).speed(0.0)).on_hover_cursor(egui::CursorIcon::Text).changed() {
 				save::set_item_count(g, d, it.id, n);
 			}
 			ui.painter().line_segment([Pos2::new(field.min.x, rect.min.y), Pos2::new(field.min.x, rect.max.y)], Stroke::new(1.0_f32, p.div));
@@ -2153,7 +2136,7 @@ impl App {
 			}
 		}).middle_scroll(ui);
 		if groups.is_empty() {
-			ui.label(egui::RichText::new(if self.owned_only { "Nothing in this section (uncheck “Owned only” to add items)" } else { "Nothing found" }).font(f_body(13.0)).color(p.muted));
+			ui.label(egui::RichText::new(if self.owned_only { "Nothing in this section (uncheck “In inventory” to add items)" } else { "Nothing found" }).font(f_body(13.0)).color(p.muted));
 		}
 	}
 }
@@ -2251,3 +2234,10 @@ fn main() {
 	let _ = eframe::run_native(TITLE, opts, Box::new(|cc| Ok(Box::new(App::new(cc)))));
 }
 
+fn slot_label(name: &str) -> String {
+	match name.strip_prefix("save").and_then(|n| n.parse::<u32>().ok()) {
+		Some(225..=234) => format!("{name} · autosave"),
+		Some(235..=249) => format!("{name} · Clear Data"),
+		_ => name.to_string(),
+	}
+}

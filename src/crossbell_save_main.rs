@@ -423,7 +423,10 @@ struct App {
 
 fn slot_label(name: &str) -> String {
 	match name.strip_prefix("data").and_then(|n| n.parse::<u32>().ok()) {
-		Some(n @ 1..=199) => format!("{name} · slot {n}"),
+		Some(n @ 1..=200) => format!("{name} · slot {n}"),
+		Some(201..=210) => format!("{name} · Clear Data"),
+		Some(250..=254) => format!("{name} · autosave"),
+		Some(255) => format!("{name} · system data"),
 		_ => name.to_string(),
 	}
 }
@@ -751,7 +754,7 @@ impl App {
 			let s = self.slots.iter().find(|s| s.name == name);
 			used.insert(n, UsedSlot { title: s.map(|s| s.title.clone()).unwrap_or_default(), when: s.map(|s| s.when.clone()).unwrap_or_default(), locked: s.is_none() });
 		}
-		self.slot_pick = Some(SlotPick::new((1, 199), used));
+		self.slot_pick = Some(SlotPick::new((1, 200), used));
 	}
 
 	fn save_to(&mut self, num: u32) {
@@ -831,7 +834,7 @@ impl App {
 				apply_visuals(ctx, &self.pal);
 				self.save_settings();
 			}
-			if small_button(&mut r, &p, "About", Some("info"), 28.0, true, p.muted).clicked() {
+			if small_button(&mut r, &p, "About", Some("info"), 28.0, true, p.text).clicked() {
 				self.about = true;
 			}
 		}
@@ -859,7 +862,11 @@ impl App {
 				let r = Rect::from_min_size(Pos2::new(x0 + (i % cols) as f32 * (card_w + gap), top + (i / cols) as f32 * (card_h + gap)), Vec2::new(card_w, card_h));
 				let resp = ui.interact(r, ui.id().with(("game", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
 				let on = self.pick_game == Some(i);
-				picker_card(ui, &p, r, art_h, &PickCard { cover: covers[i].as_ref(), arc: ARC[i], title: g.1, color: ACCENT[i], selected: on, ready: true }, resp.hovered());
+				if let Some(go) = picker_card(ui, &p, r, art_h, &PickCard { cover: covers[i].as_ref(), arc: ARC[i], title: g.1, color: ACCENT[i], selected: on, ready: true }, resp.hovered())
+					&& ui.interact(go, ui.id().with(("go", i)), Sense::click()).clicked()
+				{
+					open = Some(i);
+				}
 				if resp.hovered() {
 					hovered = Some(i);
 				}
@@ -874,34 +881,7 @@ impl App {
 			self.hover_game = hovered;
 			ctx.request_repaint();
 		}
-		match self.pick_game {
-			Some(i) => {
-				ui.painter().text(Pos2::new(x0, foot.center().y - 9.0), Align2::LEFT_CENTER, "Selected", f_body(11.5), p.muted);
-				ui.painter().text(Pos2::new(x0, foot.center().y + 9.0), Align2::LEFT_CENTER, GAMES[i].1, f_semi(15.0), p.text);
-			}
-			None => {
-				ui.painter().text(Pos2::new(x0, foot.center().y), Align2::LEFT_CENTER, "Back up your save files before editing. This is an unofficial fan tool.", f_body(13.0), p.muted);
-			}
-		}
-		let br = Rect::from_min_max(Pos2::new(x0, foot.min.y + 14.0), Pos2::new(x0 + cw, foot.max.y - 14.0));
-		let mut b = ui.new_child(egui::UiBuilder::new().max_rect(br).layout(egui::Layout::right_to_left(egui::Align::Center)));
-		b.spacing_mut().item_spacing.x = 10.0;
-		let sel = self.pick_game;
-		if primary_button_icon(&mut b, &p, "Continue", Some("arrow-right"), Vec2::new(150.0, 40.0), 9, f_semi(15.0), sel.is_some()).clicked() {
-			open = sel;
-		}
-		if small_button(&mut b, &p, "Browse save folder…", Some("folder-open"), 40.0, sel.is_some(), p.text).on_hover_text("Choose the save folder of the selected game").clicked()
-			&& let Some(i) = sel
-				&& let Some(dir) = pick_folder_with_files(&default_dir(i), "Save folder (or a file)") {
-					self.set_game(i);
-					let root = if dir.is_file() { dir.ancestors().nth(2).unwrap_or(&dir) } else { &dir };
-					self.dir = root.display().to_string();
-					self.data = None;
-					self.sel = None;
-					self.rescan();
-					self.save_settings();
-					self.shown_title.clear();
-				}
+		ui.painter().text(Pos2::new(x0, foot.center().y), Align2::LEFT_CENTER, "Back up your save files before editing. This is an unofficial fan tool.", f_body(13.0), p.muted);
 		if let Some(i) = open {
 			self.pick_game = Some(i);
 			self.set_game(i);
@@ -954,8 +934,8 @@ impl App {
 					"Save slots are on the left: search by number, Up / Down arrows — next slot. «Browse…» — the save folder or a file; you can also drop a savedata.dat file onto the window.",
 					"«General» — mira, tokens, difficulty, DP and detective rank, sepith, combat notebook, play time.",
 					"«Party» — drag a card onto another one, or click two cards, to swap them; click a card and then an empty «+» slot to move it. Into «Can be added» — remove from the party.",
-					"«Items» — the amount of any item; untick «Owned only» to add a new one. Click a name for its description, a section title to fold it.",
-					"«Monsters» — Combat Notebook: a tick — fully logged, a dash — partial entry. Difficulty on the card only changes the numbers shown.",
+					"«Items» — the amount of any item; untick «In inventory» to add a new one. Click a name for its description, a section title to fold it.",
+					"«Combat» — Combat Notebook: a tick — fully logged, a dash — partial entry. Difficulty on the card only changes the numbers shown.",
 					"«System Record» — click an icon: obtained / not; hover for its name and description.",
 					"«Fishing» — Fishing Note: a tick — caught with everything revealed; pale text — where and with what to catch it. Azure, TOP: click a medal slot to get or remove it.",
 					"«Save to new slot» — pick the number; a used slot gets overwritten. The previous save is always copied to «Backups» next to the program (About opens the folder) first.",
@@ -1061,7 +1041,7 @@ impl App {
 			let (ch, cl, _) = path_field(&mut r, &p, "dir", &mut self.dir, 36.0, &hint, "Browse…", false, true);
 			let br = Rect::from_min_size(Pos2::new(x0 + w - 360.0, y - 4.0), Vec2::new(360.0, 22.0));
 			let mut b = ui.new_child(egui::UiBuilder::new().max_rect(br).layout(egui::Layout::right_to_left(egui::Align::Center)));
-			if small_button(&mut b, &p, "Select game", Some("switch"), 22.0, true, p.muted).on_hover_text("Back to game selection").clicked() {
+			if small_button(&mut b, &p, "Select game", Some("switch"), 22.0, true, p.text).on_hover_text("Back to game selection").clicked() {
 				self.save_settings();
 				self.game = None;
 				self.status.clear();
@@ -1091,10 +1071,10 @@ impl App {
 				apply_visuals(ctx, &self.pal);
 				self.save_settings();
 			}
-			if small_button(&mut r, &p, "About", Some("info"), 26.0, true, p.muted).clicked() {
+			if small_button(&mut r, &p, "About", Some("info"), 26.0, true, p.text).clicked() {
 				self.about = true;
 			}
-			if small_button(&mut r, &p, "Tips", Some("help"), 26.0, true, p.muted).clicked() {
+			if small_button(&mut r, &p, "Tips", Some("help"), 26.0, true, p.text).clicked() {
 				self.tips = true;
 			}
 		}
@@ -1162,7 +1142,7 @@ impl App {
 			ui.painter().text(right.center(), Align2::CENTER_CENTER, "Select a slot on the left", f_body(14.0), p.muted);
 		} else {
 			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(right.min, Vec2::new(right.width(), 36.0))));
-			let tabs = [(0, "General"), (1, "Party"), (2, "Items"), (3, "Monsters"), (5, "Fishing"), (4, "System Record")];
+			let tabs = [(0, "General"), (1, "Party"), (2, "Items"), (3, "Combat"), (5, "Fishing"), (4, "System Record")];
 			let mut k = tabs.iter().position(|t| t.0 == self.tab).unwrap_or(0);
 			segmented(&mut r, &p, "tab", &tabs.map(|t| t.1), &mut k, None, 36.0, 9, f_body(14.0), &[]);
 			self.tab = tabs[k].0;
@@ -1222,7 +1202,7 @@ impl App {
 				ui.label(egui::RichText::new(t).font(f_body(13.0)).color(p.muted));
 			});
 		};
-		let num = |ui: &mut egui::Ui, v: &mut u32, max: u32, _speed: f64| ui.add_sized([FW, 26.0], egui::DragValue::new(v).clamp_existing_to_range(false).range(0..=max).speed(0.0)).changed();
+		let num = |ui: &mut egui::Ui, v: &mut u32, max: u32, _speed: f64| ui.add_sized([FW, 26.0], egui::DragValue::new(v).clamp_existing_to_range(false).range(0..=max).speed(drag_speed(max as f64))).changed();
 		let wide = ui.available_width() >= LEFT_W + COL_GAP + RIGHT_W;
 		let row_layout = if wide { egui::Layout::left_to_right(egui::Align::Min) } else { egui::Layout::top_down(egui::Align::Min) };
 		egui::ScrollArea::vertical().id_salt("general").auto_shrink([false, false]).show(ui, |ui| {
@@ -1278,7 +1258,7 @@ impl App {
 						let mut dp = save::u32_at(d, g.dp);
 						let top = g.ranks.last().map_or(99_999, |r| r.1).max(dp);
 						if num(ui, &mut dp, top, 1.0) {
-							save::set_u32(d, g.dp, dp);
+							save::set_dp(g, d, dp);
 						}
 						if !g.ranks.is_empty() {
 							let cur = g.ranks.iter().rposition(|&(_, t)| dp >= t);
@@ -1351,9 +1331,9 @@ impl App {
 						label(ui, LW, "Playtime");
 						let w3 = (FW * 2.0 + LW + GAP * 2.0 - GAP * 2.0) / 3.0;
 						let mut ch = false;
-						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(0.0)).changed();
-						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(0.0)).changed();
-						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(0.0)).changed();
+						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(drag_speed(9_999 as f64))).changed();
+						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(drag_speed(59 as f64))).changed();
+						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(drag_speed(59 as f64))).changed();
 						if ch {
 							save::set_u32(d, g.time, h * 3600 + m * 60 + s);
 						}
@@ -1552,6 +1532,8 @@ impl App {
 		let atlas = self.mon_sel.and_then(|i| self.pics.pack(ctx, &format!("{}/mons/{i}.webp", g.dir), egui::TextureOptions::LINEAR, plain));
 		let d = self.data.as_ref().unwrap();
 		let journal: HashMap<String, [u8; 4]> = save::journal(g, d).into_iter().collect();
+		let is_full = |id: &String| journal.get(id).is_some_and(|&f| save::journal_full(f));
+		let full_n = self.mons.iter().filter(|m| is_full(&m.id)).count();
 		let full = ui.available_rect_before_wrap();
 		let lw = 300.0;
 		let left = Rect::from_min_size(full.min, Vec2::new(lw, full.height()));
@@ -1569,15 +1551,13 @@ impl App {
 				ui.painter().rect_filled(r, 5, if self.mon_sel.is_none() { p.sel } else if resp.hovered() { p.div2 } else { p.surface });
 					row_border(ui.painter(), &p, r);
 				ui.painter().text(Pos2::new(r.min.x + 12.0, r.center().y), Align2::LEFT_CENTER, "◆ Record", f_semi(14.5), p.text);
-				if g.dir == "Azure" {
-					ui.painter().text(Pos2::new(r.max.x - 10.0, r.center().y), Align2::RIGHT_CENTER, format!("{}/{}", journal.len(), self.mons.len()), f_body(12.5), p.muted);
-				}
+				ui.painter().text(Pos2::new(r.max.x - 10.0, r.center().y), Align2::RIGHT_CENTER, format!("{}/{}", full_n, self.mons.len()), f_body(12.5), p.muted);
 				if resp.clicked() {
 					select = Some(None);
 				}
 				ui.add_space(4.0);
 				for (area, list) in save::mon_areas(&self.mons) {
-					let done = list.iter().filter(|&&j| journal.contains_key(&self.mons[j].id)).count();
+					let done = list.iter().filter(|&&j| is_full(&self.mons[j].id)).count();
 					let known = done > 0;
 					let open = self.mon_open.contains(&area);
 					let (r, resp) = row(ui, 34.0);
@@ -1624,7 +1604,7 @@ impl App {
 		}
 		let mut rc = ui.new_child(egui::UiBuilder::new().max_rect(right));
 		match self.mon_sel.filter(|&i| i < self.mons.len()) {
-			None => self.mons_record(&mut rc, journal.len()),
+			None => self.mons_record(&mut rc, full_n),
 			Some(i) => {
 				let m = &self.mons[i];
 				let f = journal.get(&m.id).copied();
@@ -1673,9 +1653,7 @@ impl App {
 		let r = ui.max_rect();
 		ui.painter().rect(r, 10, p.surface, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 		ui.painter().text(Pos2::new(r.min.x + 36.0, r.min.y + 40.0), Align2::LEFT_CENTER, "◆ Record ◆", f_semi(26.0), p.text);
-		if g.dir == "Azure" {
-			ui.painter().text(Pos2::new(r.max.x - 36.0, r.min.y + 40.0), Align2::RIGHT_CENTER, format!("Information Recorded {logged}/{total}"), f_body(20.0), p.text);
-		}
+		ui.painter().text(Pos2::new(r.max.x - 36.0, r.min.y + 40.0), Align2::RIGHT_CENTER, format!("Information Recorded {logged}/{total}"), f_body(20.0), p.text);
 		ui.painter().line_segment([Pos2::new(r.min.x + 36.0, r.min.y + 72.0), Pos2::new(r.max.x - 36.0, r.min.y + 72.0)], Stroke::new(1.0_f32, p.div));
 		let (gap, cw) = (24.0, (r.width() - 72.0 - 24.0) / 2.0);
 		let step = ((r.height() - 108.0 - 16.0) / 5.0).min(92.0);
@@ -1689,7 +1667,7 @@ impl App {
 			let mut v = save::u16_at(d, at);
 			let mut fc = ui.new_child(egui::UiBuilder::new().max_rect(field));
 			fc.style_mut().override_font_id = Some(f_semi(20.0));
-			if fc.add_sized(field.size(), egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=65_535).speed(0.0)).changed() {
+			if fc.add_sized(field.size(), egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=65_535).speed(0.0)).on_hover_cursor(egui::CursorIcon::Text).changed() {
 				save::set_u16(d, at, v);
 			}
 		}
@@ -1750,8 +1728,10 @@ impl App {
 							let uv = Rect::from_min_size(Pos2::new((k % 8) as f32 / 8.0, (k / 8) as f32 / 8.0), Vec2::splat(1.0 / 8.0));
 							ui.painter().image(t.id(), ir, uv, if resp.hovered() { Color32::WHITE } else { Color32::from_gray(232) });
 						}
-						if i == hov.unwrap_or(sel) {
+						if i == sel {
 							ui.painter().rect_stroke(ir.expand(5.0), 4, Stroke::new(4.0_f32, p.accent), StrokeKind::Outside);
+						} else if resp.hovered() {
+							ui.painter().rect_stroke(ir.expand(4.0), 4, Stroke::new(1.5_f32, p.muted), StrokeKind::Outside);
 						}
 						if resp.hovered() {
 							hov_now = Some(i);
@@ -1831,7 +1811,7 @@ impl App {
 			ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search by name").desired_width(260.0));
 			extra::watch(ui.ctx(), &mut self.search);
 			ui.add_space(12.0);
-			checkbox(ui, &p, &mut self.owned_only, "Owned only", 16.0, f_body(13.0));
+			checkbox(ui, &p, &mut self.owned_only, "In inventory", 16.0, f_body(13.0));
 		});
 		ui.add_space(6.0);
 		let q = self.search.trim().to_lowercase();
@@ -1908,7 +1888,7 @@ impl App {
 					w.expansion = 0.0;
 				}
 			}
-			if fc.add_sized(field.size(), egui::DragValue::new(&mut n).clamp_existing_to_range(false).range(0..=it.max).speed(0.0)).changed() {
+			if fc.add_sized(field.size(), egui::DragValue::new(&mut n).clamp_existing_to_range(false).range(0..=it.max).speed(0.0)).on_hover_cursor(egui::CursorIcon::Text).changed() {
 				save::set_item_count(g, d, it.id, n);
 			}
 			ui.painter().line_segment([Pos2::new(field.min.x, rect.min.y), Pos2::new(field.min.x, rect.max.y)], Stroke::new(1.0_f32, p.div));
@@ -1958,7 +1938,7 @@ impl App {
 			}
 		}).middle_scroll(ui);
 		if groups.is_empty() {
-			ui.label(egui::RichText::new(if self.owned_only { "Nothing in this section (uncheck “Owned only” to add items)" } else { "Nothing found" }).font(f_body(13.0)).color(p.muted));
+			ui.label(egui::RichText::new(if self.owned_only { "Nothing in this section (uncheck “In inventory” to add items)" } else { "Nothing found" }).font(f_body(13.0)).color(p.muted));
 		}
 	}
 }

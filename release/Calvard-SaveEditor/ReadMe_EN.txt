@@ -32,9 +32,9 @@ Trails through Daybreak · Trails through Daybreak II · Trails beyond the Horiz
        to remove it from the party. Van can't be removed. Characters who haven't joined yet in the story
        get level 1 (no weapon or crafts) — test on a new slot;
      • «Items» — the same categories as in the game (Items, Cooking, Weapons, Armor, Acc., Quartz, Mats.,
-       Key, Holo Cores, DLC), with icons and search by name. Untick «Owned only» to add an item you
+       Key, Holo Cores, DLC), with icons and search by name. Untick «In inventory» to add an item you
        don't have. «All "0" / "1" / "99"» — applies to every visible item at once.
-     • «Monsters» — the enemy log by area, as in the game: a list with portraits on the left, the enemy card
+     • «Battle» — the enemy log by area, as in the game: a list with portraits on the left, the enemy card
        on the right (Base Lv, HP, EXP, stats, elements, sepith, items — for the chosen difficulty). The tick
        logs an enemy or removes it; log achievements follow;
      • «Fishing» (Daybreak II, Horizon) — the fishing notebook: caught or not, rank A, the record, gear;

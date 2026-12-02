@@ -462,6 +462,17 @@ pub fn set_dlc_opened(g: &Profile, d: &mut [u8], id: u32, opened: bool) {
 	if opened { d[o] |= m } else { d[o] &= !m }
 }
 
+pub fn set_dlc(g: &Profile, d: &mut [u8], id: u32, items: &[(usize, u32)], on: bool) {
+	set_dlc_opened(g, d, id, on);
+	for &(it, n) in items {
+		if it > g.item_max_id || g.items + it * 4 + 4 > d.len() {
+			continue;
+		}
+		let v = if on { item_count(g, d, it).max(n).min(item_max(g)) } else { 0 };
+		set_item_count(g, d, it, v);
+	}
+}
+
 pub fn item_max(g: &Profile) -> u32 {
 	if g.item_u16 { u16::MAX as u32 } else { 255 }
 }
@@ -1259,7 +1270,7 @@ pub fn sync_fish(g: &Profile, f: &Fishing, d: &mut [u8], list: &[Fish], achs: &[
 	let now = fish_counts(g, f, d, list);
 	for k in 0..3 {
 		if let Some(kind) = f.kinds[k]
-			&& now[k] != before[k]
+			&& (now[k] != before[k] || ach_counter(g, d, kind).is_some_and(|c| c < now[k]))
 		{
 			sync_achs(g, d, kind, now[k], achs, before[k]);
 		}

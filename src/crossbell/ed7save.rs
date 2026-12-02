@@ -196,6 +196,17 @@ pub fn write(path: &Path, d: &mut [u8]) -> Result<(), String> {
 	std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+pub fn rank_of_dp(g: &Profile, dp: u32) -> u32 {
+	g.ranks.iter().rposition(|&(_, t)| dp >= t).unwrap_or(0) as u32
+}
+
+pub fn set_dp(g: &Profile, d: &mut [u8], dp: u32) {
+	set_u32(d, g.dp, dp);
+	if !g.ranks.is_empty() {
+		set_u32(d, g.dp + 8, rank_of_dp(g, dp));
+	}
+}
+
 pub fn u32_at(d: &[u8], o: usize) -> u32 {
 	u32::from_le_bytes(d[o..o + 4].try_into().unwrap())
 }
@@ -774,7 +785,7 @@ pub struct Record {
 }
 
 pub fn records(b: &[u8]) -> Vec<Record> {
-	let s = |o: usize| b.get(o..).and_then(|t| t.iter().position(|&c| c == 0).map(|e| strip_codes(&String::from_utf8_lossy(&t[..e])))).unwrap_or_default();
+	let s = |o: usize| strip_codes(&cstr(b, o).replace('㍉', "è").replace('㈱', "♥"));
 	let mut first = usize::MAX;
 	let mut k = 0;
 	while (k + 1) * 12 <= b.len().min(first) {

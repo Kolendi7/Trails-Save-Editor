@@ -88,9 +88,14 @@ impl App {
 							let (rec, cnt, _) = save::fish_rec(f, d, i);
 							ui.horizontal(|ui| {
 								ui.set_height(ROW);
-								let tip = if cnt > 0 { "Caught — click to remove" } else { "Not caught — click: caught once, rank A" };
-								if tick(ui, if cnt > 0 { 2 } else { 0 }).on_hover_text(tip).clicked() {
-									edits.push(Edit::Mark(i, cnt == 0));
+								let st = if cnt == 0 { 0 } else if x.is_a(rec, cnt) { 2 } else { 1 };
+								let tip = match st {
+									2 => "Caught, rank A — click to remove",
+									1 => "Caught without rank A — click: rank A",
+									_ => "Not caught — click: caught once, rank A",
+								};
+								if tick(ui, st).on_hover_text(tip).clicked() {
+									edits.push(Edit::Mark(i, st != 2));
 								}
 								let (r, resp) = list_row(ui, &p, ROW, sel == i + 1);
 								let fr = Rect::from_min_size(r.min + Vec2::new(4.0, 4.0), Vec2::new(84.0, ROW - 8.0));
@@ -106,11 +111,8 @@ impl App {
 								let x0 = fr.max.x + 10.0;
 								let nm = name(x.item);
 								let w = ui.painter().layout_no_wrap(nm.clone(), f_body(15.0), p.text).size().x;
-								let size = 15.0 * ((r.max.x - 24.0 - x0) / w.max(1.0)).min(1.0);
+								let size = 15.0 * ((r.max.x - 8.0 - x0) / w.max(1.0)).min(1.0);
 								ui.painter().text(Pos2::new(x0, r.center().y), Align2::LEFT_CENTER, nm, f_body(size), if cnt > 0 { p.text } else { p.muted });
-								if x.is_a(rec, cnt) {
-									ui.painter().text(Pos2::new(r.max.x - 12.0, r.center().y), Align2::CENTER_CENTER, "A", f_semi(14.0), p.gold);
-								}
 								if resp.clicked() {
 									sel = i + 1;
 								}
@@ -275,7 +277,7 @@ impl App {
 			ch.style_mut().override_font_id = Some(f_semi(20.0 * k * 1.1));
 			ch.spacing_mut().interact_size = Vec2::ZERO;
 			ch.spacing_mut().button_padding = Vec2::new(4.0 * k, 0.0);
-			ch.add_sized(r.size(), dv)
+			ch.add_sized(r.size(), dv.speed(0.0)).on_hover_cursor(egui::CursorIcon::Text)
 		};
 		q.text(46.0, 407.0, Align2::LEFT_CENTER, "Caught:", 23.0, INK, false);
 		field(ui, q.rect(142.0, 391.0, 232.0, 423.0), egui::DragValue::new(&mut new_cnt).range(0..=9999).speed(0.0));

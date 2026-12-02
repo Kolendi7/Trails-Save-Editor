@@ -194,18 +194,18 @@ impl App {
 			ch.style_mut().override_font_id = Some(c.font(27.0, true));
 			ch.spacing_mut().interact_size = Vec2::ZERO;
 			ch.spacing_mut().button_padding = Vec2::new(4.0 * c.k, 0.0);
-			ch.add_sized(b.size(), dv).changed()
+			ch.add_sized(b.size(), dv.speed(0.0)).on_hover_cursor(egui::CursorIcon::Text).changed()
 		};
 		c.text(528.0, 196.0, Align2::LEFT_CENTER, "[Record]", 32.0, INK, false);
 		let mut v = r.record;
-		if field(ui, 222.0, egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(if on { x.min } else { 0 }..=x.max).speed(0.1)) && v != r.record {
+		if field(ui, 222.0, egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(if on { x.min } else { 0 }..=x.max).speed(0.0)) && v != r.record {
 			edits.push(Edit::Record(i, v));
 		}
 		c.text(678.0, 245.0, Align2::LEFT_CENTER, "rege", 26.0, INK, false);
 		c.text(528.0, 286.0, Align2::LEFT_CENTER, &format!("{} ~ {}", x.min, x.max), 20.0, PALE, false);
 		c.text(528.0, 326.0, Align2::LEFT_CENTER, "[Caught]", 32.0, INK, false);
 		let mut v = r.caught;
-		if field(ui, 352.0, egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=9999).speed(0.1)) && v != r.caught {
+		if field(ui, 352.0, egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=9999).speed(0.0)) && v != r.caught {
 			edits.push(Edit::Caught(i, v));
 		}
 		c.text(678.0, 375.0, Align2::LEFT_CENTER, "times", 26.0, INK, false);

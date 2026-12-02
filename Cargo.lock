@@ -2320,6 +2320,7 @@ checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 name = "trails-save-editor"
 version = "0.2.0"
 dependencies = [
+ "arboard",
  "cp932",
  "eframe",
  "egui_extras",
