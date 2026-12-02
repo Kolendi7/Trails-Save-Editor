@@ -1,3 +1,11 @@
+//! Fishing tab (Daybreak II, Horizon), laid out like the game's notebook: the list on the left (its first row is the
+//! overview page, Caught / Catch List), on the right that page or a fish card. Sheets, medal, rod, ribbons and pencil
+//! portraits are the game's pictures (ui/fishnote.png), the fish are ui/fish.webp.
+//!
+//! Вкладка «Рыбалка» (Daybreak II, Horizon) — по блокноту игры: слева список (первой строкой общая страница — Caught /
+//! Catch List), справа она же или карточка рыбы. Листы, медаль, удочка, ленты и карандашные портреты — рисунки игры
+//! (ui/fishnote.png), рыбы — ui/fish.webp.
+
 use super::*;
 
 const INK: Color32 = Color32::from_rgb(46, 44, 42);
@@ -5,9 +13,15 @@ const GREY: Color32 = Color32::from_rgb(120, 118, 114);
 const FRAME: Color32 = Color32::from_rgb(142, 124, 108);
 const PAGE: Color32 = Color32::from_rgb(229, 229, 227);
 const LINE: Color32 = Color32::from_rgb(150, 148, 144);
+/// list row
+///
+/// строка списка
 const ROW: f32 = 46.0;
 
 impl Canvas<'_> {
+	/// squared paper (note9)
+	///
+	/// бумага в клетку (note9)
 	fn grid(&self, x0: f32, y0: f32, x1: f32, y1: f32) {
 		self.pt.rect_filled(self.rect(x0, y0, x1, y1), 0, Color32::from_rgb(230, 230, 228));
 		let mut y = y0;
@@ -25,6 +39,9 @@ impl Canvas<'_> {
 	fn hline(&self, x0: f32, x1: f32, y: f32) {
 		self.pt.line_segment([self.at(x0, y), self.at(x1, y)], Stroke::new((1.5 * self.k).max(1.0), LINE));
 	}
+	/// tackle bar: edges 1:1, the middle stretched
+	///
+	/// полоса снасти: края 1:1, середина растянута
 	fn bar(&self, s: [f32; 4], x: f32, y: f32, w: f32, h: f32) {
 		let e = if w < 200.0 { 50.0 } else { 70.0 };
 		for (a, b, xa, xb) in [(s[0], s[0] + e, x, x + e), (s[0] + e, s[2] - e, x + e, x + w - e), (s[2] - e, s[2], x + w - e, x + w)] {
@@ -33,6 +50,9 @@ impl Canvas<'_> {
 	}
 }
 
+/// What was changed on the tab in this frame.
+///
+/// Что изменили на вкладке за кадр.
 enum Edit {
 	Mark(usize, bool),
 	RankA(usize, bool),
@@ -41,6 +61,9 @@ enum Edit {
 }
 
 impl App {
+	/// The tab exists only in games with a fishing notebook.
+	///
+	/// Вкладка есть только у игр с блокнотом рыбалки.
 	pub(super) fn has_fishing(&self) -> bool {
 		save::fishing(self.g).is_some() && !self.fish.is_empty()
 	}
@@ -154,6 +177,9 @@ impl App {
 		self.status = if got > 0 { format!("Fish types: {}, rank A: {}; achievements completed: {got} — claim the rewards in game", c[0], c[1]) } else { format!("Fish types: {}, rank A: {}", c[0], c[1]) };
 	}
 
+	/// Overview page: Fishing Data and the list of fish with rank A, laid out like the game's screen (the visible part is 530...1772 x 152...980).
+	///
+	/// Общая страница: Fishing Data и список рыб с рангом A — по разметке экрана игры (видна часть 530…1772 × 152…980).
 	#[allow(clippy::too_many_arguments)]
 	fn fish_page(&self, ui: &mut egui::Ui, area: Rect, tex: &egui::TextureHandle, f: &save::Fishing, d: &[u8], counts: [u32; 3], sel: &mut usize, edits: &mut Vec<Edit>) {
 		let g = self.g;
@@ -245,6 +271,9 @@ impl App {
 		ui.painter().rect_stroke(page, 0, Stroke::new(2.0_f32, FRAME), StrokeKind::Inside);
 	}
 
+	/// Fish card (1344x860 layout): the game's paper with the fish, record and record holder on the left, ranks with rewards on the right.
+	///
+	/// Карточка рыбы (макет 1344×860): слева бумага игры с рыбой, рекордом и рекордсменом, справа ранги с наградами.
 	#[allow(clippy::too_many_arguments)]
 	fn fish_card(&self, ui: &mut egui::Ui, area: Rect, tex: &egui::TextureHandle, pic: Option<&egui::TextureHandle>, icons: &Option<egui::TextureHandle>, f: &save::Fishing, d: &[u8], i: usize, edits: &mut Vec<Edit>) {
 		let p = self.pal;

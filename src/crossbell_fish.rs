@@ -1,12 +1,33 @@
+//! Fishing tab, the game's Fishing Note: the list on the left, on the right the fish card, both pages of the game together, on a
+//! notebook sheet (fishnote.png); the fish are fish.webp. In Azure the first row is the TOP page with the fishing duel medals.
+//!
+//! Вкладка «Рыбалка» — Fishing Note игры: слева список, справа карточка рыбы — обе страницы игры вместе, на листе блокнота
+//! (fishnote.png), рыбы — fish.webp. У Azure первой строкой страница TOP с медалями рыбацких дуэлей.
+
 use super::*;
 
 const INK: Color32 = Color32::from_rgb(60, 34, 12);
+/// not recorded in the notebook yet: where and with what to fish
+///
+/// ещё не записанное в блокноте: где и на что ловить
 const PALE: Color32 = Color32::from_rgb(158, 146, 134);
+/// paper under a fish in the list (the sheet colour)
+///
+/// бумага под рыбой в списке (цвет листа)
 const PAPER: Color32 = Color32::from_rgb(236, 233, 226);
+/// list row
+///
+/// строка списка
 const ROW: f32 = 46.0;
+/// the frame with the sheet in the picture and the sheet inside it; the sheet's pixels on the card are half as large (1398x932)
+///
+/// рамка с листом на рисунке и лист внутри неё; точки листа на карточке — вдвое мельче (1398×932)
 const BOOK: Vec2 = Vec2::new(736.0, 502.0);
 const PAGE: Vec2 = Vec2::new(19.0, 19.0);
 
+/// What was changed on the tab in this frame.
+///
+/// Что изменили на вкладке за кадр.
 enum Edit {
 	Mark(usize, bool),
 	Record(usize, u32),
@@ -14,6 +35,9 @@ enum Edit {
 	Medal(usize, bool),
 }
 
+/// Panel with a frame (148x148 in the picture): corners are not stretched.
+///
+/// Панель с рамкой (148×148 на рисунке): углы без растяжения.
 fn panel(c: &Canvas, x0: f32, y0: f32, x1: f32, y1: f32) {
 	const E: f32 = 34.0;
 	let xs = [(740.0, 740.0 + E, x0, x0 + E), (740.0 + E, 888.0 - E, x0 + E, x1 - E), (888.0 - E, 888.0, x1 - E, x1)];
@@ -25,6 +49,9 @@ fn panel(c: &Canvas, x0: f32, y0: f32, x1: f32, y1: f32) {
 	}
 }
 
+/// Vertical line with knots: the middle of the line is the 12th pixel in all three pieces.
+///
+/// Вертикальная черта с узлами: середина линии во всех трёх кусках — 12-й пиксель.
 fn vline(c: &Canvas, x: f32, y0: f32, y1: f32) {
 	c.img([758.0, 154.0, 782.0, 210.0], c.rect(x - 12.0, y0, x + 12.0, y0 + 56.0));
 	c.img([822.0, 170.0, 846.0, 200.0], c.rect(x - 12.0, y0 + 56.0, x + 12.0, y1 - 56.0));
@@ -160,6 +187,9 @@ impl App {
 		self.status = format!("Fish types: {types}, times caught: {times}");
 	}
 
+	/// Fish card: the sheet's pixels are 1398x932.
+	///
+	/// Карточка рыбы: точки листа 1398×932.
 	fn fish_card(&self, ui: &mut egui::Ui, c: &Canvas, pic: Option<&egui::TextureHandle>, d: &[u8], i: usize, edits: &mut Vec<Edit>) {
 		let (g, x) = (self.g, &self.fish[i]);
 		let r = fish::rec(g, d, x);
@@ -254,6 +284,9 @@ impl App {
 	}
 }
 
+/// TOP page: score and medals of the fishing duels; clicking a medal's place sets or removes it.
+///
+/// Страница TOP: счёт и медали рыбацких дуэлей — щелчок по месту медали ставит её или убирает.
 fn fish_top(ui: &mut egui::Ui, book: &Canvas, d: &[u8], (types, times): (usize, u32), items: &[save::Item], item_of: &HashMap<u32, usize>, edits: &mut Vec<Edit>) {
 	let k = book.k * 699.0 / 692.0;
 	let c = Canvas { pt: book.pt.clone(), tex: book.tex, o: book.o + PAGE * book.k, base: Pos2::ZERO, k };

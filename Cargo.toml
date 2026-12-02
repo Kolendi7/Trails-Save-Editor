@@ -2,6 +2,7 @@
 name = "trails-save-editor"
 version = "0.2.0"
 edition = "2024"
+license = "MIT"
 description = "Save editors for The Legend of Heroes: Trails through Daybreak, Daybreak II, Trails beyond the Horizon (Calvard), Trails from Zero, Trails to Azure (Crossbell) and Trails in the Sky 1st / 2nd Chapter (Liberl)"
 publish = false
 

@@ -1,4 +1,14 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+//! Crossbell-SaveEditor: save editor for Trails from Zero and Trails to Azure: mira, sepith, play time, difficulty, party,
+//! level, EXP and stats of the characters, equipment and quartz, item counts (with the game's icons). Before writing, the slot
+//! is backed up; the sums at the end of the data are recalculated. The game's tables, icons and portraits are in data.dat next
+//! to the program.
+//!
+//! Crossbell-SaveEditor — редактор сохранений Trails from Zero и Trails to Azure: мира, сепит, время игры, сложность,
+//! отряд, уровень, опыт и характеристики персонажей, снаряжение и кварц, количество предметов (со значками игры).
+//! Перед записью — резервная копия слота; суммы в конце данных пересчитываются. Таблицы игры, значки и портреты — в
+//! data.dat рядом с программой.
+
 
 mod gui_common;
 mod extra;
@@ -19,6 +29,9 @@ fn title() -> &'static str {
 #[path = "crossbell_fish.rs"]
 mod fish_tab;
 
+/// Games on the selection screen: cover key in data.dat (covers/<key>.png) and title.
+///
+/// Игры на экране выбора: ключ обложки в data.dat (covers/<ключ>.png) и название.
 const GAMES: [(&str, &str); 2] = [("zero", "Trails from Zero"), ("azure", "Trails to Azure")];
 
 fn profile(game: usize) -> &'static Profile {
@@ -27,15 +40,24 @@ fn profile(game: usize) -> &'static Profile {
 
 const SEPITH: [&str; 7] = ["Earth", "Water", "Fire", "Wind", "Time", "Space", "Mirage"];
 
+/// Cell area in c_icon1.png: 64-pixel cells, 16 per row.
+///
+/// Область ячейки в c_icon1.png: ячейки по 64 точки, 16 в ряду.
 fn atlas_uv(t: &egui::TextureHandle, c: u32) -> Rect {
 	let s = t.size();
 	let (w, h) = (64.0 / s[0] as f32, 64.0 / s[1] as f32);
 	Rect::from_min_size(Pos2::new((c % 16) as f32 * w, (c / 16) as f32 * h), Vec2::new(w, h))
 }
 
+/// Combat Notebook enemy card (Combat tab): both pages of the game together.
+///
+/// Карточка врага Combat Notebook (вкладка «Бой»): обе страницы игры вместе.
 struct MonCard<'a> {
 	g: &'static save::Profile,
 	m: &'a save::Mon,
+	/// flags of the journal record; None = the enemy is not in the journal
+	///
+	/// признаки записи журнала; None — врага нет в журнале
 	f: Option<[u8; 4]>,
 	diff: u8,
 	atlas: Option<&'a egui::TextureHandle>,
@@ -45,15 +67,27 @@ struct MonCard<'a> {
 	item_of: &'a HashMap<u32, usize>,
 }
 
+/// Colours of the element bars: Earth, Water, Fire, Wind, Time, Space, Mirage.
+///
+/// Цвета полос стихий: Earth, Water, Fire, Wind, Time, Space, Mirage.
 const ELEM_COL: [(&str, [u8; 3]); 7] = [("Earth", [214, 150, 40]), ("Water", [60, 150, 230]), ("Fire", [220, 60, 60]), ("Wind", [40, 190, 110]), ("Time", [120, 120, 132]), ("Space", [225, 195, 90]), ("Mirage", [200, 204, 214])];
 
 impl MonCard<'_> {
+	/// Narrow card (window not maximised): portrait and description side by side, numbers below them.
+	///
+	/// Узкая карточка (окно не на весь экран): портрет и описание рядом, числа под ними.
 	const NARROW: f32 = 900.0;
 
+	/// Scale of the game page and of the right part for a narrow card of width `w`.
+	///
+	/// Масштаб страницы игры и правой части для узкой карточки шириной `w`.
 	fn narrow(w: f32) -> (f32, f32) {
 		((w - 44.0 - 20.0) / (557.0 + 566.0), ((w - 44.0) / 660.0).clamp(0.45, 1.0))
 	}
 
+	/// How much space the card needs in the area `avail` (more means scrolling).
+	///
+	/// Сколько места нужно карточке в области `avail` (больше — прокрутка).
 	fn size(avail: Vec2) -> Vec2 {
 		if avail.x >= Self::NARROW {
 			return avail.max(Vec2::new(0.0, 560.0));
@@ -63,6 +97,11 @@ impl MonCard<'_> {
 		Vec2::new(w, avail.y.max(14.0 + 467.0 * q + 16.0 + 730.0 * z))
 	}
 
+	/// Draw; true = "Record fully" was pressed. `pick` is the difficulty the numbers are shown for (None = the save's
+	/// difficulty); it is not written to the save.
+	///
+	/// Нарисовать; true — нажато «Записать полностью». `pick` — сложность, для которой показаны числа (None — сложность
+	/// сохранения); в сохранение не пишется.
 	fn show(&self, ui: &mut egui::Ui, p: &Pal, pick: &mut Option<u8>) -> bool {
 		let m = self.m;
 		let r = ui.max_rect();
@@ -214,6 +253,9 @@ impl MonCard<'_> {
 	}
 }
 
+/// A small "?" in a circle: on hover it shows the table next to it at once (without the usual tooltip delay).
+///
+/// Маленький значок «?» в кружке: при наведении сразу (без задержки обычных подсказок) показывает таблицу рядом.
 fn help_icon(ui: &mut egui::Ui, p: &Pal, tip: impl FnOnce(&mut egui::Ui)) {
 	let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
 	let col = if resp.hovered() { p.accent } else { p.muted };
@@ -229,6 +271,9 @@ fn help_icon(ui: &mut egui::Ui, p: &Pal, tip: impl FnOnce(&mut egui::Ui)) {
 	}
 }
 
+/// Sepith crystal: the game's cell has a "×" (the menu counter) to its right, so the left 37 x 40 pixels are taken, centred.
+///
+/// Кристалл сепита: в ячейке игры справа от него «×» (счётчик меню) — берём левые 37 × 40 точек по центру.
 fn sepith_icon(ui: &mut egui::Ui, atlas: &Option<egui::TextureHandle>, k: usize, size: f32) {
 	match atlas {
 		Some(t) => {
@@ -244,6 +289,9 @@ fn sepith_icon(ui: &mut egui::Ui, atlas: &Option<egui::TextureHandle>, k: usize,
 	}
 }
 
+/// Icon from the atlas; without the atlas or the icon, an empty space of the same size.
+///
+/// Значок из атласа; без атласа или значка — пустое место того же размера.
 fn atlas_cell(ui: &mut egui::Ui, atlas: &Option<egui::TextureHandle>, cell: Option<u32>, size: f32) {
 	match (atlas, cell) {
 		(Some(t), Some(c)) => {
@@ -255,6 +303,9 @@ fn atlas_cell(ui: &mut egui::Ui, atlas: &Option<egui::TextureHandle>, cell: Opti
 	}
 }
 
+/// Save slot: the dataNNNN folder and the captions from info.txt (chapter, place, play time, date).
+///
+/// Слот сохранения: папка dataNNNN и подписи из info.txt (глава, место, время игры, дата).
 struct Slot {
 	name: String,
 	dir: PathBuf,
@@ -265,6 +316,9 @@ struct Slot {
 	difficulty: String,
 }
 
+/// A string of info.txt at an offset (cp932, up to a zero or the end of the line); the program's font has no "〜", so it becomes "~".
+///
+/// Строка info.txt по смещению (cp932, до нуля или конца строки); волну «〜» шрифт программы не рисует — «~».
 fn info_str(b: &[u8], o: usize) -> String {
 	let Some(s) = b.get(o..) else { return String::new() };
 	let e = s.iter().position(|&c| c == 0 || c == b'\n').unwrap_or(s.len());
@@ -302,6 +356,9 @@ fn default_dir(game: usize) -> String {
 	std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Saved Games").join("Falcom").join(profile(game).falcom)).filter(|p| p.is_dir()).map(|p| p.display().to_string()).unwrap_or_default()
 }
 
+/// Time in the backup name (UTC): 2026-10-24_01-50-25.
+///
+/// Время в имени резервной копии (UTC): 2026-10-24_01-50-25.
 fn stamp() -> String {
 	let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
 	let (days, rem) = (s.div_euclid(86400), s.rem_euclid(86400));
@@ -327,12 +384,18 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 	Ok(())
 }
 
+/// Place of a card on the Party tab: in the party (index) or among those who can be added.
+///
+/// Место карточки в «Отряде»: в отряде (номер) или среди тех, кого можно добавить.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum LPos {
 	Line(usize),
 	Avail(usize),
 }
 
+/// Swap two cards (inside the party: reorder; with "Can be added": replace).
+///
+/// Поменять местами две карточки (в отряде — переставить; с «Можно добавить» — заменить).
 fn lineup_swap(list: &mut [u32], have: &[u32], a: LPos, b: LPos) {
 	match (a, b) {
 		(LPos::Line(i), LPos::Line(j)) => list.swap(i, j),
@@ -341,6 +404,9 @@ fn lineup_swap(list: &mut [u32], have: &[u32], a: LPos, b: LPos) {
 	}
 }
 
+/// Move a card to a free place of a zone: 0 = battle, 1 = reserve, 2 = remove from the party.
+///
+/// Перенести карточку на свободное место зоны: 0 — в бой, 1 — в запас, 2 — убрать из отряда.
 fn lineup_move(list: &mut Vec<u32>, have: &[u32], a: LPos, zone: u8) {
 	match (a, zone) {
 		(LPos::Line(i), 2) if list.len() > 1 => {
@@ -375,52 +441,120 @@ struct App {
 	item_tab: usize,
 	lsel: Option<LPos>,
 	drag_src: Option<LPos>,
+	/// Character: the selected record
+	///
+	/// «Персонаж»: выбранная запись
 	chr_sel: usize,
 	pick_game: Option<usize>,
 	search: String,
 	owned_only: bool,
+	/// show the internal (test) items
+	///
+	/// показывать служебные (тестовые) предметы
 	show_service: bool,
 	collapsed: std::collections::HashSet<String>,
 	game: Option<usize>,
 	g: &'static Profile,
 	items: Vec<save::Item>,
+	/// the full monster journal and System Record of the selected game (Combat and Records tabs), search on the Combat tab
+	///
+	/// полный журнал монстров и System Record выбранной игры (вкладки «Бой», «Записи»), поиск во вкладке «Бой»
 	mons: Vec<save::Mon>,
 	records: Vec<save::Record>,
+	/// Fishing Note of the selected game and the row of the Fishing tab (0 = TOP in Azure)
+	///
+	/// Fishing Note выбранной игры и строка вкладки «Рыбалка» (у Azure 0 — TOP)
 	fish: Vec<fish::Fish>,
 	fish_sel: usize,
 	item_of: HashMap<u32, usize>,
 	names: HashMap<u32, String>,
 	crafts: HashMap<u32, save::Craft>,
+	/// orbment of the character record: slot elements and lines
+	///
+	/// орбмент по записи персонажа: стихии ячеек и линии
 	orbs: HashMap<usize, save::OrbLayout>,
+	/// item stat bonuses (from the descriptions), for recalculation
+	///
+	/// прибавки предметов к статам (из описаний) — для пересчёта
 	mods: HashMap<u32, Vec<save::Mod>>,
+	/// price of orbment slots (t_sltget), for EP max
+	///
+	/// цена ячеек орбмента (t_sltget) — для EP max
 	slot_costs: save::SlotCosts,
 	faces: HashMap<u32, Vec<u8>>,
 	face_tex: HashMap<u32, Option<egui::TextureHandle>>,
 	art_tex: HashMap<String, Option<egui::TextureHandle>>,
+	/// game selection screen: the card under the cursor and the game whose cover is in the background (kept while the background fades)
+	///
+	/// экран выбора игры: карточка под курсором и игра, чья обложка сейчас на фоне (остаётся, пока фон гаснет)
 	hover_game: Option<usize>,
 	icons: Option<Option<egui::TextureHandle>>,
+	/// System Record icons (etc/record) and the selected record
+	///
+	/// значки System Record (etc/record) и выбранная запись
 	rec_tex: Option<Option<egui::TextureHandle>>,
 	rec_sel: usize,
+	/// Combat: the selected enemy (None = the Record page), card page 0/1, the open section folders,
+	/// the monsnote.webp portrait atlas, resistance icons (note_icons.png)
+	///
+	/// «Бой»: выбранный враг (None — страница Record), страница карточки 0/1, открытые разделы-папки,
+	/// атлас портретов monsnote.webp, значки сопротивлений (note_icons.png)
 	mon_sel: Option<usize>,
+	/// the difficulty the numbers on the enemy card are shown for (None = the save's difficulty)
+	///
+	/// сложность, для которой показаны числа на карточке врага (None — сложность сохранения)
 	mon_diff: Option<u8>,
 	mon_open: std::collections::HashSet<String>,
+	/// enemy and fish portraits, one at a time (enemy.dat, fish.dat)
+	///
+	/// портреты врагов и рыбы — по одной (enemy.dat, fish.dat)
 	pics: Pics,
 	note_tex: Option<Option<egui::TextureHandle>>,
 	status: String,
 	dialog: Dialog<Act>,
+	/// the "Save to slot" window
+	///
+	/// окно «Записать в слот»
 	slot_pick: Option<SlotPick>,
+	/// interface scale (Ctrl + wheel), from the settings
+	///
+	/// масштаб интерфейса (Ctrl + колесо), из настроек
 	zoom: f32,
+	/// the About and Tips windows (tips are shown on the first run)
+	///
+	/// окна «О программе» и «Подсказки» (подсказки — при первом запуске)
 	about: bool,
 	tips: bool,
+	/// close despite unsaved changes (the answer was Yes)
+	///
+	/// закрыть, несмотря на несохранённые изменения (ответили «Да»)
 	allow_close: bool,
+	/// auto-refresh of the slot list: when it was checked and what was in the folder
+	///
+	/// автообновление списка слотов: когда проверяли и что было в папке
 	scan_at: f64,
 	scan_sig: u64,
+	/// the folder for which scan_sig was computed
+	///
+	/// папка, для которой посчитана scan_sig
 	scan_dir: String,
+	/// a slot was chosen with the arrow keys: scroll the list to it
+	///
+	/// слот выбран стрелками — прокрутить список к нему
 	scroll_sel: bool,
+	/// slot search by number (digits only; not kept between runs)
+	///
+	/// поиск слота по номеру (только цифры; между запусками не хранится)
 	slot_q: String,
+	/// the window title shown now (game and open slot)
+	///
+	/// заголовок окна, который сейчас показан (игра и открытый слот)
 	shown_title: String,
 }
 
+/// Folder caption and (for the normal slots 1-200) the slot number as in the game: "data0003 · slot 3".
+///
+/// Подпись папки и (у обычных слотов 1–200) номер слота, как в игре: «data0003 · слот 3».
 fn slot_label(name: &str) -> String {
 	match name.strip_prefix("data").and_then(|n| n.parse::<u32>().ok()) {
 		Some(n @ 1..=200) => format!("{name} · slot {n}"),
@@ -431,6 +565,9 @@ fn slot_label(name: &str) -> String {
 	}
 }
 
+/// What is in the save folder: slot names and savedata.dat modification times, to notice that the game has saved.
+///
+/// Что лежит в папке сохранений: имена слотов и время изменения savedata.dat — чтобы заметить, что игра сохранила.
 fn dir_signature(root: &Path) -> u64 {
 	use std::hash::{Hash, Hasher};
 	let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -531,14 +668,23 @@ impl App {
 		app
 	}
 
+	/// Settings key of its own for each game: dir_zero, slot_azure...
+	///
+	/// Ключ настройки своей для каждой игры: dir_zero, slot_azure…
 	fn key(&self, k: &str) -> String {
 		format!("{k}_{}", GAMES[self.game.unwrap_or(0)].0)
 	}
 
+	/// A game table from data.dat.
+	///
+	/// Таблица игры из data.dat.
 	fn table(&self, f: &str) -> Vec<u8> {
 		kiseki_tool::pack::get(&format!("{}/{f}", self.g.dir)).unwrap_or_default()
 	}
 
+	/// Select a game: its tables, portraits and icons, its save folder and the slot where you stopped.
+	///
+	/// Выбрать игру: таблицы, портреты и значки этой игры, её папка сохранений и слот, где остановились.
 	fn set_game(&mut self, i: usize) {
 		self.save_settings();
 		self.game = Some(i);
@@ -594,6 +740,9 @@ impl App {
 		self.st.save();
 	}
 
+	/// Slots that match the number search (all of them if the search is empty).
+	///
+	/// Слоты, подходящие под поиск по номеру (все, если поиск пуст).
 	fn vis_slots(&self) -> Vec<usize> {
 		(0..self.slots.len()).filter(|&i| slot_matches(&self.slots[i].name, &self.slot_q)).collect()
 	}
@@ -626,12 +775,18 @@ impl App {
 		}
 	}
 
+	/// A save of another game: a warning window, not just a line at the bottom.
+	///
+	/// Сохранение другой игры — окно с предупреждением, а не только строка внизу.
 	fn wrong_game(&mut self, e: &str) {
 		if let (Some((_, other)), Some(i)) = (e.rsplit_once(": this save is from "), self.game) {
 			self.dialog = Dialog::Info(format!("This is a save from {other}, but the selected game is {}.\n\nChoose the right game (“Select game”) or another save folder.", GAMES[i].1));
 		}
 	}
 
+	/// Open savedata.dat from any folder: it becomes the save folder and its slot the selected one.
+	///
+	/// Открыть savedata.dat из любой папки: она становится папкой сохранений, её слот — выбранным.
 	fn open_file(&mut self, file: &Path) {
 		let (Some(slot), Some(root)) = (file.parent(), file.parent().and_then(|p| p.parent())) else { return };
 		self.dir = root.display().to_string();
@@ -662,6 +817,11 @@ impl App {
 		})
 	}
 
+	/// Portrait by t_name number (loaded the first time it is shown): faces.bin, the head from the camp menu picture chrimgNN
+	/// (Zero and Azure have no avfc bust pictures; this is their equivalent).
+	///
+	/// Портрет по номеру t_name (загружается при первом показе): faces.bin — голова с рисунка меню лагеря chrimgNN
+	/// (у Zero и Azure нет рисунков avfc «по грудь», это их аналог).
 	fn face(&mut self, ctx: &egui::Context, who: u32) -> Option<egui::TextureHandle> {
 		if let Some(t) = self.face_tex.get(&who) {
 			return t.clone();
@@ -673,6 +833,9 @@ impl App {
 		t
 	}
 
+	/// Game cover (covers/<key>.png in data.dat).
+	///
+	/// Обложка игры (covers/<ключ>.png в data.dat).
 	fn cover(&mut self, ctx: &egui::Context, key: &str) -> Option<egui::TextureHandle> {
 		if let Some(t) = self.art_tex.get(key) {
 			return t.clone();
@@ -682,6 +845,9 @@ impl App {
 		t
 	}
 
+	/// Blurred cover for the background of the game selection screen.
+	///
+	/// Размытая обложка для фона экрана выбора игры.
 	fn cover_blur(&mut self, ctx: &egui::Context, key: &str) -> Option<egui::TextureHandle> {
 		let name = format!("blur:{key}");
 		if let Some(t) = self.art_tex.get(&name) {
@@ -692,6 +858,9 @@ impl App {
 		t
 	}
 
+	/// System Record icons (etc/record: 8x8 cells of 128 pixels).
+	///
+	/// Значки System Record (etc/record: 8×8 ячеек по 128 точек).
 	fn record_tex(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
 		if self.rec_tex.is_none() {
 			self.rec_tex = Some(Self::texture(ctx, "record", &self.table("record.png")));
@@ -699,6 +868,9 @@ impl App {
 		self.rec_tex.clone().flatten()
 	}
 
+	/// Combat Notebook resistance icons (note_icons.png: 2 rows of 11, 128-pixel cells, 111-pixel icons with a 9-pixel margin).
+	///
+	/// Значки сопротивлений Combat Notebook (note_icons.png: 2 ряда по 11, клетка 128, значок 111 с отступом 9).
 	fn note_icons(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
 		if self.note_tex.is_none() {
 			self.note_tex = Some(Self::texture(ctx, "note_icons", &self.table("note_icons.png")));
@@ -706,6 +878,9 @@ impl App {
 		self.note_tex.clone().flatten()
 	}
 
+	/// The game's c_icon1 icon atlas.
+	///
+	/// Атлас значков c_icon1 игры.
 	fn icons(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
 		if self.icons.is_none() {
 			self.icons = Some(Self::texture(ctx, "icons", &self.table("c_icon1.png")));
@@ -717,6 +892,9 @@ impl App {
 		self.data.as_ref().is_some_and(|d| *d != self.orig)
 	}
 
+	/// Open slot i; if there are unsaved changes, ask first.
+	///
+	/// Открыть слот i; есть несохранённые изменения — сначала спросить.
 	fn ask_open(&mut self, i: usize) {
 		if self.sel == Some(i) && self.data.is_some() {
 			return;
@@ -728,6 +906,9 @@ impl App {
 		}
 	}
 
+	/// Write to the selected slot (backup first).
+	///
+	/// Записать в выбранный слот (сначала резервная копия).
 	fn overwrite(&mut self) {
 		let (Some(i), Some(mut d)) = (self.sel, self.data.clone()) else { return };
 		let slot = &self.slots[i];
@@ -746,6 +927,9 @@ impl App {
 		}
 	}
 
+	/// The "Save to slot" window: taken numbers come from the folders next to it (a save or the game's own data).
+	///
+	/// Окно «Записать в слот»: занятые номера — по папкам рядом (сохранение или данные самой игры).
 	fn ask_slot(&mut self) {
 		let mut used = std::collections::BTreeMap::new();
 		for e in std::fs::read_dir(self.dir.trim()).into_iter().flatten().flatten() {
@@ -757,6 +941,9 @@ impl App {
 		self.slot_pick = Some(SlotPick::new((1, 200), used));
 	}
 
+	/// Write to the slot with number `num` (picture and description from the open one). A taken slot is copied to "Backups" first.
+	///
+	/// Записать в слот с номером `num` (картинка и описание — от открытого). Занятый сначала копируется в «Backups».
 	fn save_to(&mut self, num: u32) {
 		let (Some(i), Some(mut d)) = (self.sel, self.data.clone()) else { return };
 		let n = format!("data{num:04}");
@@ -808,9 +995,15 @@ impl App {
 		}
 	}
 
+	/// Name: for the main characters from the record (in Azure, Yin becomes Rixia over time), for guests from t_name.
+	///
+	/// Имя: у основных персонажей — по записи (в Azure Yin со временем становится Rixia), у гостей — из t_name.
 	fn who_name(&self, who: u32) -> String {
 		short_name(&self.names, who)
 	}
+	/// t_name number of a character in the party: the main ones (0-11) from the record, guests as they are.
+	///
+	/// Номер t_name персонажа в отряде: основные (0–11) — по записи, гости — как есть.
 	fn party_name_id(&self, d: &[u8], p: u32) -> u32 {
 		if (p as usize) < save::CHARS { save::record_name(self.g, d, p as usize) } else { p }
 	}
@@ -889,6 +1082,9 @@ impl App {
 		}
 	}
 
+	/// The About and Tips windows.
+	///
+	/// Окна «О программе» и «Подсказки».
 	fn windows(&mut self, ctx: &egui::Context) {
 		let p = self.pal;
 		if self.about {
@@ -959,6 +1155,9 @@ impl App {
 		}
 	}
 
+	/// Hotkeys, scale, file drag and drop, slot auto-refresh, closing with unsaved changes.
+	///
+	/// Горячие клавиши, масштаб, перетаскивание файла, автообновление слотов, закрытие с несохранёнными изменениями.
 	fn global_input(&mut self, ctx: &egui::Context) {
 		let z = ctx.input(|i| i.zoom_delta());
 		if z != 1.0 {
@@ -1345,6 +1544,9 @@ impl App {
 		}).middle_scroll(ui);
 	}
 
+	/// Party: in battle (4), reserve (up to 4), can be added; dragging or two clicks swap the cards.
+	///
+	/// Отряд: в бою (4), запас (до 4), можно добавить — перетаскивание или два щелчка меняют карточки местами.
 	fn lineup(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
 		let g = self.g;
 		let p = self.pal;
@@ -1520,6 +1722,15 @@ impl App {
 		}
 	}
 
+	/// Combat, like the Combat Notebook. On the left the Record row and the section folders in the game's order
+	/// (click to open/close); each enemy has a box: green tick = fully recorded, dash = the record is incomplete,
+	/// empty = not in the journal; clicking the box records fully / removes. A section without records is "????".
+	/// On the right the card, both pages of the game together: unopened parts are "????" / "???"; numbers are for the selected difficulty.
+	///
+	/// «Бой» — как Combat Notebook. Слева строка Record и разделы-папки в порядке игры
+	/// (щелчок — открыть/закрыть); у врага квадрат: зелёная галка — записан полностью, черта — запись
+	/// неполная, пусто — нет в журнале; щелчок по квадрату — записать полностью / убрать. Раздел без записей — «????».
+	/// Справа карточка — обе страницы игры вместе: неоткрытое — «????» / «???»; числа — под выбранную сложность.
 	fn monsters(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
 		let g = self.g;
 		let p = self.pal;
@@ -1645,6 +1856,9 @@ impl App {
 		}
 	}
 
+	/// Record page: battle counters (the same fields as General -> Combat Notebook); in Azure, "Information Recorded".
+	///
+	/// Страница Record: счётчики боёв (те же поля, что в «Общее» → Combat Notebook), в Azure — «Information Recorded».
 	fn mons_record(&mut self, ui: &mut egui::Ui, logged: usize) {
 		let g = self.g;
 		let p = self.pal;
@@ -1673,6 +1887,15 @@ impl App {
 		}
 	}
 
+	/// System Record, like the game's screen: the selected record's name and the count at the top, a grid of icons 8 per row
+	/// in the order of the record numbers (icon = cell of etc/record = the record's position; not obtained = "?", cell 63).
+	/// Clicking "?" marks it obtained, clicking an icon makes it "?" again. Description and points at the bottom; bond records
+	/// have the game's hearts (c_icon1: empty 199, half 200, full 216): a click sets whole hearts, "max" sets all of them.
+	///
+	/// «System Record» — как экран игры: сверху название выбранной записи и счёт,
+	/// сетка значков 8 в ряд в порядке номеров записей (значок — ячейка etc/record = позиция записи; не получено —
+	/// «?», ячейка 63). Щелчок по «?» — получено, по значку — снова «?». Внизу описание и очки; у записей уз —
+	/// сердца игры (c_icon1: пустое 199, половина 200, полное 216): щелчок ставит целые сердца, «макс.» — все.
 	fn records_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
 		let g = self.g;
 		let p = self.pal;
@@ -1943,6 +2166,11 @@ impl App {
 	}
 }
 
+/// Character name by t_name number, shorter, as in the game's menu: "Sergeant Major Seeker" -> Noel, "Detective Dudley" -> Dudley,
+/// "Divine Wolf Zeit" -> Zeit.
+///
+/// Имя персонажа по номеру t_name — короче, как в меню игры: «Sergeant Major Seeker» → Noel, «Detective Dudley» → Dudley,
+/// «Divine Wolf Zeit» → Zeit.
 fn short_name(names: &HashMap<u32, String>, who: u32) -> String {
 	match names.get(&who).map(|s| s.as_str()) {
 		Some("Sergeant Major Seeker") => "Noel".into(),
@@ -1951,6 +2179,9 @@ fn short_name(names: &HashMap<u32, String>, who: u32) -> String {
 	}
 }
 
+/// Item tooltip: the game's description and the equipment / quartz bonuses.
+///
+/// Подсказка предмета: описание игры и прибавки снаряжения / кварца.
 fn item_tip(ui: &mut egui::Ui, p: &Pal, it: &save::Item, atlas: &Option<egui::TextureHandle>) {
 	ui.set_max_width(360.0);
 	ui.label(egui::RichText::new(&it.name).font(f_semi(13.5)).color(p.text));
@@ -2016,6 +2247,9 @@ impl eframe::App for App {
 	}
 }
 
+/// Window icon.
+///
+/// Значок окна.
 fn editor_icon() -> egui::IconData {
 	match image::load_from_memory(include_bytes!("icons/crossbell_save.png")) {
 		Ok(im) => {

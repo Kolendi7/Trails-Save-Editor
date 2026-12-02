@@ -1,8 +1,21 @@
+//! Crash report: if the program crashes, "crash_report.txt" appears next to the exe (reason, place in the code, call stack,
+//! version); it can be sent to the author. A crash of the main thread (the window will close) also shows a window saying where
+//! the report is. Crashes in worker threads are caught by the program itself and written to the window's log; for them the file
+//! is only appended, without a window.
+//!
+//! Отчёт о падении: если программа упала, рядом с exe появляется «crash_report.txt» (причина, место в коде,
+//! стек вызовов, версия) — его можно прислать автору. Падение главного потока (окно закроется) — ещё и окно с
+//! сообщением, где лежит отчёт. Падения в рабочих потоках программа ловит сама и пишет в журнал
+//! окна — для них только дописывается файл, без окна.
+
 use std::io::Write;
 use std::path::PathBuf;
 
 pub const FILE: &str = "crash_report.txt";
 
+/// Where to write: next to the exe if it is writable, otherwise to the Windows temporary folder.
+///
+/// Куда писать: рядом с exe, если туда можно писать, иначе во временную папку Windows.
 fn report_path() -> PathBuf {
 	let near = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(FILE)));
 	if let Some(p) = near {
@@ -13,6 +26,9 @@ fn report_path() -> PathBuf {
 	std::env::temp_dir().join(FILE)
 }
 
+/// Report text (without the stack; the handler adds it).
+///
+/// Текст отчёта (без стека — его добавляет обработчик).
 pub fn report_text(program: &str, version: &str, thread: &str, message: &str, location: &str) -> String {
 	let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 	format!(
@@ -22,6 +38,9 @@ pub fn report_text(program: &str, version: &str, thread: &str, message: &str, lo
 	)
 }
 
+/// Turn on the crash report. Call it as the first line of each program's `main()`.
+///
+/// Включить отчёт о падении. Вызывать первой строкой `main()` каждой программы.
 pub fn install(program: &'static str, version: &'static str) {
 	std::panic::set_hook(Box::new(move |info| {
 		let message = info

@@ -1,3 +1,7 @@
+//! A small extra window opened by a special search text.
+//!
+//! Небольшое дополнительное окно, которое открывается особым текстом в поиске.
+
 use eframe::egui;
 
 const BASIS_ID: u64 = 0xCBF2_9CE4_8422_2325;

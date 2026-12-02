@@ -259,11 +259,15 @@ cargo build --release
 `Calvard-SaveEditor.exe`, `Crossbell-SaveEditor.exe` and `Liberl-SaveEditor.exe` end up in `target\release`.
 The repository contains no game data: put `data.dat` from a release archive next to the exe.
 
-`src/calvard/save.rs`, `src/crossbell/ed7save.rs` and `src/liberl/liberl_save.rs` describe the save formats
-(offsets, checksums, compression); the windows are in `src/calvard_save_main.rs`, `src/crossbell_save_main.rs`,
-`src/liberl_save_main.rs` and the shared `src/gui_common.rs`.
+The save formats (offsets, checksums, compression) are described in [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md) and
+implemented in `src/calvard/save.rs`, `src/crossbell/ed7save.rs` and `src/liberl/liberl_save.rs`; the windows are in
+`src/calvard_save_main.rs`, `src/crossbell_save_main.rs`, `src/liberl_save_main.rs` and the shared `src/gui_common.rs`.
+
+The source code has comments in English and Russian that explain what each part does.
 
 ## License
+
+Trails Save Editor is made by **Kolendi** ([Kolendi7](https://github.com/Kolendi7)).
 
 The code is released under the [MIT License](LICENSE).
 

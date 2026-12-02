@@ -255,11 +255,15 @@ cargo build --release
 `Calvard-SaveEditor.exe`, `Crossbell-SaveEditor.exe` и `Liberl-SaveEditor.exe` появятся в `target\release`.
 Игровых данных в репозитории нет: положите рядом с exe `data.dat` из архива релиза.
 
-Устройство сохранений (адреса, контрольные суммы, сжатие) — в `src/calvard/save.rs`, `src/crossbell/ed7save.rs` и
-`src/liberl/liberl_save.rs`; окна — в `src/calvard_save_main.rs`, `src/crossbell_save_main.rs`, `src/liberl_save_main.rs`
-и общем `src/gui_common.rs`.
+Устройство сохранений (адреса, контрольные суммы, сжатие) описано в [docs/SAVE_FORMAT_RU.md](docs/SAVE_FORMAT_RU.md),
+а в коде — в `src/calvard/save.rs`, `src/crossbell/ed7save.rs` и `src/liberl/liberl_save.rs`; окна — в
+`src/calvard_save_main.rs`, `src/crossbell_save_main.rs`, `src/liberl_save_main.rs` и общем `src/gui_common.rs`.
+
+В исходниках есть комментарии на английском и русском: что делает каждая часть кода.
 
 ## Лицензия
+
+Trails Save Editor сделал **Kolendi** ([Kolendi7](https://github.com/Kolendi7)).
 
 Код распространяется по [лицензии MIT](LICENSE).
 

@@ -1,17 +1,39 @@
+//! Sky 2nd fishing tab, laid out like the game's notebook: sections Fish Caught, Small, Medium, Large; the list on the left,
+//! the sheet on the right (fishnote_sky2.webp, coordinates in pixels of the game's 1920x1080 screen), the fish are cut from
+//! screenshots (fish_sky2.webp, 630x456).
+//!
+//! Вкладка «Рыбалка» Sky 2nd — по книжке игры: разделы Fish Caught, Small, Medium, Large; слева список, справа лист
+//! (fishnote_sky2.webp, координаты — точки экрана игры 1920×1080), рыбы — вырезки со снимков (fish_sky2.webp, 630×456).
+
 use super::*;
 
 const INK: Color32 = Color32::from_rgb(33, 80, 115);
 const SOFT: Color32 = Color32::from_rgb(75, 105, 130);
 const LINE: Color32 = Color32::from_rgb(150, 160, 168);
+/// paper under a fish icon: the fish are dark
+///
+/// бумага под значком рыбы: рыбы тёмные
 const PAPER: Color32 = Color32::from_rgb(238, 238, 236);
 const ROW: f32 = 48.0;
+/// the sheet with its frame; its top left corner in pixels of the game's screen
+///
+/// лист с рамкой; его левый верхний угол в точках экрана игры
 const BOOK: Vec2 = Vec2::new(1515.0, 932.0);
 const ORIGIN: Pos2 = Pos2::new(363.0, 113.0);
+/// fish picture in screen pixels
+///
+/// снимок рыбы в точках экрана
 const PIC: [f32; 4] = [466.0, 286.0, 1096.0, 742.0];
+/// icons: fish by size 122..., rod, lock
+///
+/// значки: рыбы по размеру 122…, удочка, замок
 const CELL_FISH: u32 = 122;
 const CELL_ROD: u32 = 103;
 const CELL_LOCK: u32 = 104;
 
+/// Pictures of the tab: the sheet and the part of the picture taken by the fish (for the list icon). The fish themselves come one at a time (fish.dat).
+///
+/// Рисунки вкладки: лист и часть картинки, занятая рыбой (для значка в списке). Сами рыбы — по одной (fish.dat).
 pub(super) struct FishArt {
 	note: egui::TextureHandle,
 	used: std::cell::RefCell<std::collections::HashMap<usize, Rect>>,
@@ -182,6 +204,9 @@ impl App {
 		self.status = (if got > 0 { format!("Fish types: {n}; achievements completed: {got} — claim the rewards in game") } else { format!("Fish types: {n}") }, false);
 	}
 
+	/// Fish Caught: count by size and the rods with a suitable bait.
+	///
+	/// Fish Caught: счёт по размерам и удочки с подходящей наживкой.
 	fn fish_page(&self, ui: &mut egui::Ui, c: &Canvas, atlas: &Option<egui::TextureHandle>, d: &[u8], counts: [(u32, u32, u32); 3], edits: &mut Vec<Edit>) {
 		let g = self.profile();
 		const E: f32 = 50.0;
@@ -234,6 +259,9 @@ impl App {
 		}
 	}
 
+	/// Fish card, the game's screen: the fish and the note on the left, ranks with rewards on the right.
+	///
+	/// Карточка рыбы — экран игры: слева рыба и заметка, справа ранги с наградами.
 	fn fish_card(&self, ui: &mut egui::Ui, c: &Canvas, atlas: &Option<egui::TextureHandle>, d: &[u8], i: usize, edits: &mut Vec<Edit>) {
 		let f = &self.fish[i];
 		let r = fish::rec(d, i);
@@ -330,6 +358,9 @@ impl App {
 	}
 }
 
+/// A line with diamonds at its ends (the game's picture).
+///
+/// Черта с ромбами на концах (рисунок игры).
 fn rule(c: &Canvas, x0: f32, x1: f32, y: f32) {
 	for (a, b, x, x2) in [(0.0, 20.0, x0, x0 + 20.0), (20.0, 120.0, x0 + 20.0, x1 - 20.0), (122.0, 142.0, x1 - 20.0, x1)] {
 		c.img([a, 940.0, b, 960.0], c.rect(x, y - 10.0, x2, y + 10.0));

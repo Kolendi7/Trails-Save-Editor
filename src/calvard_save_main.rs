@@ -1,4 +1,12 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+//! Calvard-SaveEditor: save editor for Trails through Daybreak, Daybreak II and Trails beyond the Horizon: mira, sepith,
+//! level, EXP and stats of the characters (with portraits), item counts (with the game's icons). Before writing, the slot is
+//! backed up; the checksum is recalculated. Portraits and icons are in data.dat next to the program.
+//!
+//! Calvard-SaveEditor — редактор сохранений Trails through Daybreak, Daybreak II и Trails beyond the Horizon: мира, сепит,
+//! уровень, опыт и характеристики персонажей (с портретами), количество предметов (со значками игры). Перед записью —
+//! резервная копия слота; контрольная сумма пересчитывается. Портреты и значки — в data.dat рядом с программой.
+
 
 mod gui_common;
 mod extra;
@@ -11,6 +19,9 @@ use std::path::{Path, PathBuf};
 
 const TITLE: &str = concat!("Calvard Save Editor ", env!("VER_CALVARDSAVEEDITOR"), env!("VER_SUFFIX"));
 
+/// Window title in the selected language.
+///
+/// Заголовок окна на выбранном языке.
 fn title() -> &'static str {
 	TITLE
 }
@@ -18,8 +29,14 @@ fn title() -> &'static str {
 #[path = "calvard_fish.rs"]
 mod fish;
 
+/// Games on the selection screen (in order): cover key in data.dat (covers/<key>.png), title; whether the editor is ready
+///
+/// Игры на экране выбора (по порядку): ключ обложки в data.dat (covers/<ключ>.png), название; готов ли редактор
 const GAMES: [(&str, &str, bool); 3] = [("db1", "Trails through Daybreak", true), ("db2", "Trails through Daybreak II", true), ("horizon", "Trails beyond the Horizon", true)];
 
+/// Profile of the selected game (index in GAMES) and the game's save folder in "Saved Games\Falcom".
+///
+/// Профиль выбранной игры (номер в GAMES) и папка сохранений игры в «Saved Games\Falcom».
 fn profile(game: usize) -> &'static save::Profile {
 	match game {
 		1 => &save::DB2,
@@ -37,6 +54,9 @@ fn falcom_dir(game: usize) -> &'static str {
 
 const SEPITH: [&str; 8] = ["Earth", "Water", "Fire", "Wind", "Time", "Space", "Mirage", "Sepith Mass"];
 
+/// A small "?" in a circle: on hover it shows the table next to it at once (without the usual tooltip delay).
+///
+/// Маленький значок «?» в кружке: при наведении сразу (без задержки обычных подсказок) показывает таблицу рядом.
 fn help_icon(ui: &mut egui::Ui, p: &Pal, tip: impl FnOnce(&mut egui::Ui)) {
 	let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
 	let col = if resp.hovered() { p.accent } else { p.muted };
@@ -52,6 +72,9 @@ fn help_icon(ui: &mut egui::Ui, p: &Pal, tip: impl FnOnce(&mut egui::Ui)) {
 	}
 }
 
+/// Tooltip table: rows (name, number on the right); the selected one is highlighted.
+///
+/// Подсказка-таблица: строки (название, число справа), выделенная — подсвечена.
 fn tip_table(ui: &mut egui::Ui, p: &Pal, title: &str, head: [&str; 2], rows: &[[String; 2]], cur: Option<usize>) {
 	ui.label(egui::RichText::new(title).font(f_semi(13.5)).color(p.text));
 	ui.add_space(4.0);
@@ -75,14 +98,27 @@ fn tip_table(ui: &mut egui::Ui, p: &Pal, title: &str, head: [&str; 2], rows: &[[
 	});
 }
 
+/// Linear sampling without mip levels: stays sharp when shrunk to half,
+/// while blending mip levels blurred everything.
+///
+/// Линейная выборка без mip-уровней: при уменьшении до половины остаётся резкой,
+/// а смешивание mip-уровней размывало всё.
 const TEX_SMOOTH: egui::TextureOptions = egui::TextureOptions { magnification: egui::TextureFilter::Linear, minification: egui::TextureFilter::Linear, wrap_mode: egui::TextureWrapMode::ClampToEdge, mipmap_mode: None };
 
+/// Card on the Party tab: its place in the party list or in "Can be added".
+///
+/// Карточка на вкладке «Отряд»: место в списке отряда или в «Можно добавить».
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum LPos {
 	Line(usize),
 	Avail(usize),
 }
 
+/// The L.G.C. chart as in the game: a circle, three axes (Gray top right, Law left, Chaos bottom right),
+/// dotted triangles for levels 1-5 and a filled triangle for the current levels (Law, Gray, Chaos).
+///
+/// Диаграмма L.G.C. как в игре: круг, три оси (Gray — вверху справа, Law — слева, Chaos — внизу справа),
+/// пунктирные треугольники уровней 1–5 и закрашенный треугольник по текущим уровням (Law, Gray, Chaos).
 fn lgc_chart(ui: &mut egui::Ui, p: &Pal, lv: [usize; 3], max: usize) {
 	let (rect, _) = ui.allocate_exact_size(Vec2::new(300.0, 230.0), Sense::hover());
 	let pt = ui.painter();
@@ -117,6 +153,13 @@ fn lgc_chart(ui: &mut egui::Ui, p: &Pal, lv: [usize; 3], max: usize) {
 	pt.text(at(2, 1.0) + Vec2::new(10.0, 8.0), Align2::LEFT_TOP, format!("CHAOS {}", label(2)), f_semi(13.0), chaos);
 }
 
+/// L.G.C. as in the game's notebook (note_main.lay -> LGC_alignment), drawn from its textures: a 576x320 paper sheet with
+/// a caption (lgc_bg), on it the alignment_chart at scale 0.7 centred at (414, 134): backing, level triangle, circle with
+/// axes, LAW/GRAY/CHAOS labels, level digits (each game has its own row of digits) and MAX. k is the scale of the whole sheet.
+///
+/// L.G.C. как в блокноте игры (note_main.lay → LGC_alignment) из её текстур: бумажный лист 576×320 с надписью
+/// (lgc_bg), на нём диаграмма alignment_chart в масштабе 0.7 с центром в (414, 134): подложка, треугольник уровней,
+/// круг с осями, подписи LAW/GRAY/CHAOS, цифры уровня (ряд цифр — свой у каждой игры) и MAX. k — масштаб всего листа.
 #[allow(clippy::too_many_arguments)]
 fn lgc_game(ui: &mut egui::Ui, bg: &egui::TextureHandle, ch: &egui::TextureHandle, lv: [usize; 3], max: usize, digits: ([f32; 4], &str), k: f32) {
 	let (rect, _) = ui.allocate_exact_size(Vec2::new(576.0, 320.0) * k, Sense::hover());
@@ -155,12 +198,18 @@ fn lgc_game(ui: &mut egui::Ui, bg: &egui::TextureHandle, ch: &egui::TextureHandl
 	}
 }
 
+/// Cell area in icons.png: 48-pixel cells, 21 per row (the atlas is 1024x1024, so a margin is left on the right and bottom).
+///
+/// Область ячейки в icons.png: ячейки по 48 точек, 21 в ряду (атлас 1024×1024 — справа и снизу остаётся поле).
 fn atlas_uv(t: &egui::TextureHandle, c: u32) -> Rect {
 	let s = t.size();
 	let (w, h) = (48.0 / s[0] as f32, 48.0 / s[1] as f32);
 	Rect::from_min_size(Pos2::new((c % 21) as f32 * w, (c / 21) as f32 * h), Vec2::new(w, h))
 }
 
+/// Icon from the icons.png atlas; without the atlas, an empty space of the same size.
+///
+/// Значок из атласа icons.png; без атласа — пустое место того же размера.
 fn atlas_cell(ui: &mut egui::Ui, atlas: &Option<egui::TextureHandle>, cell: Option<u32>, size: f32) {
 	match (atlas, cell) {
 		(Some(t), Some(c)) => {
@@ -174,6 +223,9 @@ fn atlas_cell(ui: &mut egui::Ui, atlas: &Option<egui::TextureHandle>, cell: Opti
 
 const VAN_STAYS: &str = "Van is always in the party — he can't be removed";
 
+/// Swap two cards (inside the party: reorder; with "Can be added": replace).
+///
+/// Поменять местами две карточки (в отряде — переставить; с «Можно добавить» — заменить).
 fn lineup_swap(list: &mut [u32], have: &[u32], a: LPos, b: LPos) -> Option<&'static str> {
 	match (a, b) {
 		(LPos::Line(i), LPos::Line(j)) => list.swap(i, j),
@@ -188,6 +240,9 @@ fn lineup_swap(list: &mut [u32], have: &[u32], a: LPos, b: LPos) -> Option<&'sta
 	None
 }
 
+/// Move a card to a free place of a zone: 0 = battle, 1 = reserve, 2 = remove from the party.
+///
+/// Перенести карточку на свободное место зоны: 0 — в бой, 1 — в запас, 2 — убрать из отряда.
 fn lineup_move(list: &mut Vec<u32>, have: &[u32], a: LPos, zone: u8) -> Option<&'static str> {
 	let c = match a {
 		LPos::Line(i) => list[i],
@@ -209,6 +264,9 @@ fn lineup_move(list: &mut Vec<u32>, have: &[u32], a: LPos, zone: u8) -> Option<&
 	None
 }
 
+/// Save slot: the saveNNN folder and the captions from detail.json.
+///
+/// Слот сохранения: папка saveNNN и подписи из detail.json.
 struct Slot {
 	name: String,
 	dir: PathBuf,
@@ -216,6 +274,9 @@ struct Slot {
 	sub: String,
 	when: String,
 	playtime: String,
+	/// the full chapter: the first line of detail ("Chapter 1: ...")
+	///
+	/// глава полностью — первая строка detail («Глава 1: …»)
 	chapter: String,
 }
 
@@ -268,6 +329,9 @@ fn default_dir(game: usize) -> String {
 	std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Saved Games").join("Falcom").join(falcom_dir(game))).filter(|p| p.is_dir()).map(|p| p.display().to_string()).unwrap_or_default()
 }
 
+/// Time in the backup name (UTC): 2026-10-24_01-50-25.
+///
+/// Время в имени резервной копии (UTC): 2026-10-24_01-50-25.
 fn stamp() -> String {
 	let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
 	let (days, rem) = (s.div_euclid(86400), s.rem_euclid(86400));
@@ -300,6 +364,9 @@ enum Act {
 	Open(usize),
 }
 
+/// What is in the save folder: slot names and user.dat modification times, to notice that the game has saved.
+///
+/// Что лежит в папке сохранений: имена слотов и время изменения user.dat — чтобы заметить, что игра сохранила.
 fn dir_signature(root: &Path) -> u64 {
 	use std::hash::{Hash, Hasher};
 	let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -328,53 +395,137 @@ struct App {
 	orig: Vec<u8>,
 	tab: usize,
 	item_tab: usize,
+	/// Party: the selected card (the first of two clicks swaps them)
+	///
+	/// «Отряд»: выбранная карточка (первый щелчок из двух — поменять местами)
 	lsel: Option<LPos>,
+	/// Party: where a card is being dragged from
+	///
+	/// «Отряд»: откуда тянут карточку
 	drag_src: Option<LPos>,
+	/// Characters: the selected record
+	///
+	/// «Персонажи»: выбранная запись
 	chr_sel: usize,
+	/// the selected card on the game selection screen (the last opened one, from the settings)
+	///
+	/// выбранная карточка на экране выбора игры (последняя открытая — из настроек)
 	pick_game: Option<usize>,
 
 	search: String,
 	owned_only: bool,
 	items: Vec<save::Item>,
+	/// enemy journal and achievements of the selected game (Battle and Achievements tabs)
+	///
+	/// журнал врагов и достижения выбранной игры (вкладки «Сражения», «Достижения»)
 	mons: Vec<save::Mon>,
 	achs: Vec<save::Ach>,
+	/// Battle: the selected area and enemy; Achievements: the tab (in progress / completed / claimed) and the selected entry
+	///
+	/// «Сражения»: выбранная область и враг; «Достижения»: вкладка (в процессе / выполнено / забрано) и выбранное
 	mon_group: usize,
 	mon_sel: usize,
+	/// enemy cards (by journal number), difficulty multipliers; difficulty of the card (None = from the save)
+	///
+	/// карточки врагов (по номеру журнала), множители сложности; сложность карточки (None — из сохранения)
 	enemies: HashMap<usize, save::Enemy>,
 	btl: save::Battle,
 	mon_diff: Option<u32>,
 	ach_tab: usize,
+	/// Fishing: the game's fish and the selected list row (0 = the overview page)
+	///
+	/// «Рыбалка»: рыбы игры и выбранная строка списка (0 — общая страница)
 	fish: Vec<save::Fish>,
 	fish_sel: usize,
 	names: HashMap<u32, (String, String)>,
+	/// crafts and arts (t_skill) by number
+	///
+	/// крафты и арты (t_skill) по номеру
 	skills: HashMap<u32, save::Skill>,
+	/// item kind names (group headers), DLC sets and collapsed groups on the Items tab
+	///
+	/// названия видов предметов (заголовки групп), наборы DLC и свёрнутые группы во вкладке «Предметы»
 	kinds: HashMap<u8, String>,
 	dlcs: Vec<save::Dlc>,
+	/// quartz lines: (character, line) -> (slot elements, number of slots)
+	///
+	/// линии кварца: (персонаж, линия) → (стихии ячеек, число ячеек)
 	qlines: HashMap<(u32, usize), ([u8; 4], usize)>,
 	collapsed: std::collections::HashSet<String>,
+	/// the character model (chr####) and the loaded mp_/sn_/bp_ pictures from data.dat
+	///
+	/// модель персонажа (chr####) и загруженные рисунки mp_/sn_/bp_ из data.dat
 	models: HashMap<u32, u32>,
 	art_tex: HashMap<String, Option<egui::TextureHandle>>,
+	/// fish, one at a time (fish.dat)
+	///
+	/// рыбы — по одной (fish.dat)
 	pics: Pics,
+	/// game selection screen: the card under the cursor and the game whose cover is in the background (kept while the background fades)
+	///
+	/// экран выбора игры: карточка под курсором и игра, чья обложка сейчас на фоне (остаётся, пока фон гаснет)
 	hover_game: Option<usize>,
+	/// the selected game (index in GAMES); None = the selection screen, as at startup
+	///
+	/// выбранная игра (номер в GAMES); None — экран выбора, как при запуске
 	game: Option<usize>,
+	/// addresses and tables of the selected game
+	///
+	/// адреса и таблицы выбранной игры
 	g: &'static save::Profile,
+	/// weapon -> owner (whose character record it is)
+	///
+	/// оружие → владелец (кто в записи персонажа)
 	owners: HashMap<usize, u32>,
+	/// portraits (PNG by t_name number) and the textures already loaded; the item icon atlas
+	///
+	/// портреты (PNG по номеру t_name) и уже загруженные текстуры; атлас значков предметов
 	faces: HashMap<u32, Vec<u8>>,
 	face_tex: HashMap<u32, Option<egui::TextureHandle>>,
 	icons: Option<Option<egui::TextureHandle>>,
 	status: String,
 	dialog: Dialog<Act>,
+	/// the "Save to slot" window
+	///
+	/// окно «Записать в слот»
 	slot_pick: Option<SlotPick>,
+	/// interface scale (Ctrl + wheel), from the settings
+	///
+	/// масштаб интерфейса (Ctrl + колесо), из настроек
 	zoom: f32,
+	/// the About and Tips windows (tips are shown on the first run)
+	///
+	/// окна «О программе» и «Подсказки» (подсказки — при первом запуске)
 	about: bool,
 	tips: bool,
+	/// show the game's internal items (◆ / ◇): a switch in About
+	///
+	/// показывать служебные предметы игры (◆ / ◇) — переключатель в «О программе»
 	show_service: bool,
+	/// close despite unsaved changes (the answer was Yes)
+	///
+	/// закрыть, несмотря на несохранённые изменения (ответили «Да»)
 	allow_close: bool,
+	/// auto-refresh of the slot list: when it was checked and what was in the folder
+	///
+	/// автообновление списка слотов: когда проверяли и что было в папке
 	scan_at: f64,
 	scan_sig: u64,
+	/// the folder for which scan_sig was computed
+	///
+	/// папка, для которой посчитана scan_sig
 	scan_dir: String,
+	/// a slot was chosen with the arrow keys: scroll the list to it
+	///
+	/// слот выбран стрелками — прокрутить список к нему
 	scroll_sel: bool,
+	/// slot search by number (digits only; not kept between runs)
+	///
+	/// поиск слота по номеру (только цифры; между запусками не хранится)
 	slot_q: String,
+	/// the window title shown now (game and open slot)
+	///
+	/// заголовок окна, который сейчас показан (игра и открытый слот)
 	shown_title: String,
 }
 
@@ -464,6 +615,9 @@ impl App {
 		app
 	}
 
+	/// Settings key of its own for each game: dir, slot, item_tab for Daybreak as before, with the suffix "2" for Daybreak II.
+	///
+	/// Ключ настройки своей для каждой игры: dir, slot, item_tab у Daybreak — как раньше, у Daybreak II — с суффиксом «2».
 	fn key(&self, k: &str) -> String {
 		match self.game {
 			Some(1) => format!("{k}2"),
@@ -472,6 +626,9 @@ impl App {
 		}
 	}
 
+	/// Select a game: its tables, portraits and icons, its save folder and the slot where you stopped.
+	///
+	/// Выбрать игру: таблицы, портреты и значки этой игры, её папка сохранений и слот, где остановились.
 	fn set_game(&mut self, i: usize) {
 		self.save_settings();
 		self.game = Some(i);
@@ -534,6 +691,9 @@ impl App {
 		self.st.save();
 	}
 
+	/// Slots that match the number search (all of them if the search is empty).
+	///
+	/// Слоты, подходящие под поиск по номеру (все, если поиск пуст).
 	fn vis_slots(&self) -> Vec<usize> {
 		(0..self.slots.len()).filter(|&i| slot_matches(&self.slots[i].name, &self.slot_q)).collect()
 	}
@@ -561,12 +721,18 @@ impl App {
 		}
 	}
 
+	/// A save of another game (save::read_for: "...: this save is from <game>"): a warning window, not just a line at the bottom.
+	///
+	/// Сохранение другой игры (save::read_for: «…: это сохранение <игра>») — окно с предупреждением, а не только строка внизу.
 	fn wrong_game(&mut self, e: &str) {
 		if let (Some((_, other)), Some(i)) = (e.rsplit_once(": this save is from "), self.game) {
 			self.dialog = Dialog::Info(format!("This is a save from {other}, but the selected game is {}.\n\nChoose the right game (“Select game”) or another save folder.", GAMES[i].1));
 		}
 	}
 
+	/// Open user.dat from any folder: it becomes the save folder and its slot the selected one.
+	///
+	/// Открыть user.dat из любой папки: она становится папкой сохранений, её слот — выбранным.
 	fn open_file(&mut self, file: &Path) {
 		let (Some(slot), Some(root)) = (file.parent(), file.parent().and_then(|p| p.parent())) else { return };
 		self.dir = root.display().to_string();
@@ -592,6 +758,9 @@ impl App {
 		self.save_settings();
 	}
 
+	/// Character portrait (loaded the first time it is shown).
+	///
+	/// Портрет персонажа (загружается при первом показе).
 	fn face(&mut self, ctx: &egui::Context, chr: u32) -> Option<egui::TextureHandle> {
 		if let Some(t) = self.face_tex.get(&chr) {
 			return t.clone();
@@ -603,6 +772,9 @@ impl App {
 		t
 	}
 
+	/// Picture from data.dat (Daybreak-1/art/<name>.png), loaded the first time it is shown.
+	///
+	/// Рисунок из data.dat (Daybreak-1/art/<имя>.png), загружается при первом показе.
 	fn art(&mut self, ctx: &egui::Context, name: &str) -> Option<egui::TextureHandle> {
 		if let Some(t) = self.art_tex.get(name) {
 			return t.clone();
@@ -631,6 +803,9 @@ impl App {
 		t
 	}
 
+	/// Item icon atlas (the game's icons.png, 21x21 cells of 48 pixels).
+	///
+	/// Атлас значков предметов (icons.png игры, 21×21 ячейка по 48 точек).
 	fn icons(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
 		self.icons
 			.get_or_insert_with(|| {
@@ -646,6 +821,9 @@ impl App {
 		self.data.as_ref().is_some_and(|d| *d != self.orig)
 	}
 
+	/// Open slot i; if there are unsaved changes, ask first.
+	///
+	/// Открыть слот i; есть несохранённые изменения — сначала спросить.
 	fn ask_open(&mut self, i: usize) {
 		if self.sel == Some(i) && self.data.is_some() {
 			return;
@@ -657,6 +835,9 @@ impl App {
 		}
 	}
 
+	/// Write to the selected slot (backup first).
+	///
+	/// Записать в выбранный слот (сначала резервная копия).
 	fn overwrite(&mut self) {
 		let (Some(i), Some(mut d)) = (self.sel, self.data.clone()) else { return };
 		let slot = &self.slots[i];
@@ -675,6 +856,9 @@ impl App {
 		}
 	}
 
+	/// The "Save to slot" window: taken numbers come from the folders next to it (a save or the game's own data).
+	///
+	/// Окно «Записать в слот»: занятые номера — по папкам рядом (сохранение или данные самой игры).
 	fn ask_slot(&mut self) {
 		let mut used = std::collections::BTreeMap::new();
 		for e in std::fs::read_dir(self.dir.trim()).into_iter().flatten().flatten() {
@@ -686,6 +870,9 @@ impl App {
 		self.slot_pick = Some(SlotPick::new((0, 224), used));
 	}
 
+	/// Write to the slot with number `num` (picture and description from the open one). A taken slot is copied to "Backups" first.
+	///
+	/// Записать в слот с номером `num` (картинка и описание — от открытого). Занятый сначала копируется в «Backups».
 	fn save_to(&mut self, num: u32) {
 		let (Some(i), Some(mut d)) = (self.sel, self.data.clone()) else { return };
 		let n = format!("save{num:03}");
@@ -737,6 +924,11 @@ impl App {
 		}
 	}
 
+	/// Game selection screen: header, title, game cards (cover, arc, title), at the bottom the selected game, "Save folder..."
+	/// and "Continue". A click selects a card, a double click opens the game at once.
+	///
+	/// Экран выбора игры: шапка, заголовок, карточки игр (обложка, арка, название), внизу — выбранная игра, «Папка
+	/// сохранений…» и «Продолжить». Щелчок выбирает карточку, двойной щелчок — сразу открывает игру.
 	fn picker(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
 		let p = self.pal;
 		let full = ui.max_rect();
@@ -811,6 +1003,9 @@ impl App {
 		}
 	}
 
+	/// The About and Tips windows.
+	///
+	/// Окна «О программе» и «Подсказки».
 	fn windows(&mut self, ctx: &egui::Context) {
 		let p = self.pal;
 		if self.about {
@@ -884,6 +1079,9 @@ impl App {
 		}
 	}
 
+	/// Hotkeys, scale, file drag and drop, slot auto-refresh, closing with unsaved changes.
+	///
+	/// Горячие клавиши, масштаб, перетаскивание файла, автообновление слотов, закрытие с несохранёнными изменениями.
 	fn global_input(&mut self, ctx: &egui::Context) {
 		let z = ctx.input(|i| i.zoom_delta());
 		if z != 1.0 {
@@ -1305,6 +1503,9 @@ impl App {
 		});
 		}).middle_scroll(ui);
 	}
+	/// Character name by t_name number (Rixia as in the game).
+	///
+	/// Имя персонажа по номеру t_name (у Rixia — как в игре).
 	fn chr_name(&self, c: u32) -> String {
 		match c {
 			62 => "Yin (Rixia)".into(),
@@ -1312,6 +1513,11 @@ impl App {
 		}
 	}
 
+	/// Character card for the Party tab: portrait, name, caption; it can be dragged and clicked.
+	/// Line-up: three zones of cards: in battle (4), reserve, can be added; drag or click twice to swap.
+	///
+	/// Карточка персонажа для «Отряда»: портрет, имя, подпись; тянется и щёлкается.
+	/// Line-up: три зоны карточек — в бою (4), запас, можно добавить; перетаскивание или два щелчка — поменять местами.
 	fn lineup(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
 		let g = self.g;
 		let p = self.pal;
@@ -1486,6 +1692,15 @@ impl App {
 		}
 	}
 
+	/// Battle: area tabs at the top, the list with portraits on the left, the enemy card on the right: everything the game's
+	/// journal shows on its two pages: portrait, Base Lv, HP, EXP, stats (for the selected difficulty), elements, sepith, items.
+	/// The check mark writes the record with the level from the table (+50 in New Game+; a recorded level is never lowered), the
+	/// "enemies recorded" counter and the achievements it reaches (the reward is claimed in the game).
+	///
+	/// «Сражения»: вкладки мест сверху, слева список с портретами, справа карточка врага — всё, что журнал игры показывает
+	/// на двух страницах: портрет, Base Lv, HP, EXP, параметры (по выбранной сложности), стихии, сепит, предметы.
+	/// Отметка ставит запись с уровнем из таблицы (в новой игре+ — +50; записанный не понижается), счётчик
+	/// «записано врагов» и достижения, до которых дотянули (награду забирают в игре).
 	fn monsters(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
 		let g = self.g;
 		let p = self.pal;
@@ -1783,6 +1998,13 @@ impl App {
 		self.status = if got > 0 { format!("Enemies logged: {n}; achievements completed: {got} — claim the rewards in game") } else { format!("Enemies logged: {n}") };
 	}
 
+	/// Achievements, like the game's Reward screen: tabs "In progress / Completed / Claimed", the section bar
+	/// ("Handbook ... Reward"), rows: check box, name, reward icon and name with its count, a "counter / goal" bar;
+	/// the condition of the selected one at the bottom. The enemy journal is on the Battle tab.
+	///
+	/// «Достижения» — как экран Reward игры: вкладки «В процессе / Выполнено / Забрано», полоса раздела
+	/// («Handbook … Reward»), строки: квадрат-отметка, название, значок и название награды с числом, полоса
+	/// «счётчик / цель»; внизу — условие выбранного. Журнал врагов — через «Сражения».
 	fn achievements(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
 		let g = self.g;
 		let p = self.pal;
@@ -2141,10 +2363,16 @@ impl App {
 	}
 }
 
+/// Item bonuses from t_item: "ARES +75, SPD +16, MOV +8".
+///
+/// Прибавки предмета из t_item: «ARES +75, SPD +16, MOV +8».
 fn stats_line(stats: &[i32; 16]) -> String {
 	save::ITEM_STATS.iter().zip(stats).filter(|(_, v)| **v != 0).map(|((n, _), v)| format!("{n} {}{}", if *v > 0 { "+" } else { "−" }, v.abs())).collect::<Vec<_>>().join(", ")
 }
 
+/// Item tooltip: name, the game's (English) description, bonuses.
+///
+/// Подсказка предмета: название, описание игры (английское), прибавки.
 fn item_tip(ui: &mut egui::Ui, p: &Pal, it: &save::Item, atlas: &Option<egui::TextureHandle>) {
 	ui.set_max_width(380.0);
 	ui.label(egui::RichText::new(&it.en).font(f_semi(13.5)).color(p.text));
@@ -2214,6 +2442,9 @@ impl eframe::App for App {
 	}
 }
 
+/// Window icon (the same as the exe's: icons/calvard_save.ico, drawn from icons/calvard_save.svg).
+///
+/// Значок окна (тот же, что у exe: icons/calvard_save.ico, нарисован по icons/calvard_save.svg).
 fn editor_icon() -> egui::IconData {
 	match image::load_from_memory(include_bytes!("icons/calvard_save.png")) {
 		Ok(im) => {
@@ -2234,6 +2465,9 @@ fn main() {
 	let _ = eframe::run_native(TITLE, opts, Box::new(|cc| Ok(Box::new(App::new(cc)))));
 }
 
+/// Slot folder and, for special ones, what it is: save225-234 are autosaves, save235-249 are Clear Data.
+///
+/// Папка слота и, у особых, что это: save225–234 — автосохранение, save235–249 — Clear Data.
 fn slot_label(name: &str) -> String {
 	match name.strip_prefix("save").and_then(|n| n.parse::<u32>().ok()) {
 		Some(225..=234) => format!("{name} · autosave"),
