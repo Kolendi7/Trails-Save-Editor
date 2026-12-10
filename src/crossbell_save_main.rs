@@ -144,6 +144,8 @@ impl MonCard<'_> {
 			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(cr).layout(egui::Layout::right_to_left(egui::Align::Center)));
 			let name = |v: u8| save::DIFFICULTY.iter().find(|d| d.0 == v).map_or_else(|| format!("? ({v})"), |d| d.1.to_string());
 			egui::ComboBox::from_id_salt("mon_diff").width(130.0).selected_text(name(diff)).show_ui(&mut c, |ui| {
+				ui.set_min_width(230.0);
+				ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
 				for (k, t) in save::DIFFICULTY {
 					let t = if k == self.diff { format!("{t} — this save") } else { t.to_string() };
 					ui.selectable_value(&mut diff, k, t);
@@ -281,7 +283,8 @@ fn sepith_icon(ui: &mut egui::Ui, atlas: &Option<egui::TextureHandle>, k: usize,
 			let (w, h) = (r.width() / 64.0, r.height() / 64.0);
 			let uv = Rect::from_min_size(r.min + Vec2::new(0.0, 12.0 * h), Vec2::new(37.0 * w, 40.0 * h));
 			let (b, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-			ui.painter().image(t.id(), Rect::from_min_size(b.min, Vec2::new(size * 37.0 / 40.0, size)), uv, Color32::WHITE);
+			let k = size / 64.0;
+			ui.painter().image(t.id(), Rect::from_center_size(b.center(), Vec2::new(37.0 * k, 40.0 * k)), uv, Color32::WHITE);
 		}
 		None => {
 			ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
@@ -511,6 +514,7 @@ struct App {
 	pics: Pics,
 	note_tex: Option<Option<egui::TextureHandle>>,
 	status: String,
+	status_live: Option<(String, LangText)>,
 	dialog: Dialog<Act>,
 	/// the "Save to slot" window
 	///
@@ -589,7 +593,6 @@ fn dir_signature(root: &Path) -> u64 {
 impl App {
 	fn new(cc: &eframe::CreationContext) -> App {
 		setup_fonts(&cc.egui_ctx);
-		number_cursor(&cc.egui_ctx);
 		tick_green();
 		egui_extras::install_image_loaders(&cc.egui_ctx);
 		let st = Settings::load("Crossbell-SaveEditor.ini", "Crossbell-SaveEditor");
@@ -639,6 +642,7 @@ impl App {
 			hover_game: None,
 			icons: None,
 			status: "Select a slot on the left. Before writing, the program backs the slot up to the «Backups» folder next to it.".into(),
+			status_live: Some(("Select a slot on the left. Before writing, the program backs the slot up to the «Backups» folder next to it.".into(), lang_text(|| "Select a slot on the left. Before writing, the program backs the slot up to the «Backups» folder next to it.".into()))),
 			dialog: Dialog::None,
 			slot_pick: None,
 			zoom: 1.0,
@@ -753,17 +757,23 @@ impl App {
 		self.sel = keep.and_then(|n| self.slots.iter().position(|s| s.name == n));
 	}
 
+	fn set_status_live(&mut self, f: LangText) {
+		self.status = f();
+		self.status_live = Some((self.status.clone(), f));
+	}
+
 	fn open(&mut self, i: usize) {
 		self.mon_diff = None;
 		self.sel = Some(i);
 		self.scroll_sel = true;
 		match save::read_for(self.g, &self.slots[i].dir.join("savedata.dat")) {
 			Ok(d) => {
-				self.status = if save::sums_ok(&d) {
-					format!("Opened {}: {} — {}", self.slots[i].name, self.slots[i].title, self.slots[i].sub)
+				let (n, t, u, ok) = (self.slots[i].name.clone(), self.slots[i].title.clone(), self.slots[i].sub.clone(), save::sums_ok(&d));
+				self.set_status_live(lang_text(move || if ok {
+					format!("Opened {}: {} — {}", n, t, u)
 				} else {
-					format!("Opened {}: the checksums don't match (the slot was edited by another tool) — they will be recalculated on write", self.slots[i].name)
-				};
+					format!("Opened {}: the checksums don't match (the slot was edited by another tool) — they will be recalculated on write", n)
+				}));
 				self.orig = d.clone();
 				self.data = Some(d);
 			}
@@ -799,7 +809,8 @@ impl App {
 					self.sel = Some(self.slots.len() - 1);
 					self.orig = d.clone();
 					self.data = Some(d);
-					self.status = format!("Opened {}", file.display());
+					let shown = file.display().to_string();
+					self.set_status_live(lang_text(move || format!("Opened {}", shown)));
 				}
 				Err(e) => {
 					self.wrong_game(&e);
@@ -912,7 +923,7 @@ impl App {
 	fn overwrite(&mut self) {
 		let (Some(i), Some(mut d)) = (self.sel, self.data.clone()) else { return };
 		let slot = &self.slots[i];
-		let backup = exe_dir().join("Backups").join(GAMES[self.game.unwrap_or(0)].1).join(format!("{}_{}", slot.name, stamp()));
+		let backup = unique_path(exe_dir().join("Backups").join(GAMES[self.game.unwrap_or(0)].1).join(format!("{}_{}", slot.name, stamp())));
 		if let Err(e) = copy_dir(&slot.dir, &backup) {
 			self.dialog = Dialog::Info(format!("Could not back up the slot — it was not changed.\n{e}"));
 			return;
@@ -953,7 +964,7 @@ impl App {
 		}
 		let to = PathBuf::from(self.dir.trim()).join(&n);
 		let from = self.slots[i].dir.clone();
-		let backup = to.exists().then(|| exe_dir().join("Backups").join(GAMES[self.game.unwrap_or(0)].1).join(format!("{n}_{}", stamp())));
+		let backup = to.exists().then(|| unique_path(exe_dir().join("Backups").join(GAMES[self.game.unwrap_or(0)].1).join(format!("{n}_{}", stamp()))));
 		if let Some(b) = &backup
 			&& let Err(e) = copy_dir(&to, b)
 		{
@@ -1016,7 +1027,7 @@ impl App {
 		const ARC: [&str; 2] = ["CROSSBELL ARC · I", "CROSSBELL ARC · II"];
 		let mut open = None;
 		let blurs: Vec<Option<egui::TextureHandle>> = GAMES.iter().map(|g| self.cover_blur(ctx, g.0)).collect();
-		let (head, foot) = picker_bg(ui, &p, full, &blurs, self.hover_game);
+		let (head, foot) = picker_bg(ui, &p, full, &blurs, self.hover_game.or(self.pick_game));
 		let mut hovered = None;
 		ui.painter().text(Pos2::new(head.min.x + 24.0, head.center().y), Align2::LEFT_CENTER, title(), f_semi(15.0), p.text);
 		{
@@ -1042,9 +1053,9 @@ impl App {
 		let card_h = art_h + 116.0;
 		let block_h = 84.0 + rows as f32 * card_h + (rows - 1) as f32 * gap;
 		let mut y = head.max.y + ((foot.min.y - head.max.y - block_h) / 2.0).max(40.0);
-		ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, "Select a game", f_semi(26.0), p.text);
+		plate_text(ui, &p, Pos2::new(x0, y), "Select a game", f_semi(26.0), p.text);
 		y += 40.0;
-		ui.painter().text(Pos2::new(x0, y), Align2::LEFT_TOP, "Then pick a save slot. The editor backs up the slot before writing.", f_body(14.0), p.muted);
+		plate_text(ui, &p, Pos2::new(x0, y), "Then pick a save slot. The editor backs up the slot before writing.", f_body(14.0), p.muted);
 		y += 44.0;
 		let area = Rect::from_min_max(Pos2::new(full.min.x, y), Pos2::new(full.max.x, foot.min.y - 12.0));
 		let mut c = ui.new_child(egui::UiBuilder::new().max_rect(area));
@@ -1311,6 +1322,7 @@ impl App {
 					} else if resp.hovered() {
 						ui.painter().rect_filled(r, 7, p.div2.gamma_multiply(0.6));
 					}
+					ui.painter().rect_stroke(r, 7, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 					ui.painter().text(Pos2::new(r.min.x + 10.0, r.min.y + 13.0), Align2::LEFT_CENTER, slot_label(&s.name), f_mono(12.0), p.muted);
 					ui.painter().text(Pos2::new(r.max.x - 10.0, r.min.y + 11.0), Align2::RIGHT_CENTER, &s.when, f_body(11.5), p.muted);
 					let w = r.width() - 20.0;
@@ -1398,7 +1410,7 @@ impl App {
 		let label = |ui: &mut egui::Ui, w: f32, t: &str| {
 			ui.allocate_ui_with_layout(Vec2::new(w, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
 				ui.set_min_width(w);
-				ui.label(egui::RichText::new(t).font(f_body(13.0)).color(p.muted));
+				ui.label(egui::RichText::new(t).font(f_num(13.0)).color(p.muted));
 			});
 		};
 		let num = |ui: &mut egui::Ui, v: &mut u32, max: u32, _speed: f64| ui.add_sized([FW, 26.0], egui::DragValue::new(v).clamp_existing_to_range(false).range(0..=max).speed(drag_speed(max as f64))).changed();
@@ -1413,6 +1425,7 @@ impl App {
 			}
 			ui.horizontal_top(|ui| {
 				ui.vertical(|ui| {
+					ui.set_width(LW + GAP + FW);
 					head(ui, "Currency");
 					ui.horizontal(|ui| {
 						label(ui, LW, "Mira");
@@ -1429,15 +1442,14 @@ impl App {
 						}
 					});
 				});
-				ui.add_space(24.0);
 				ui.vertical(|ui| {
 					head(ui, "Difficulty");
 					let mut v = save::difficulty(g, d);
 					let v0 = v;
 					ui.horizontal(|ui| {
-						label(ui, 76.0, "Difficulty");
+						label(ui, LW, "Difficulty");
 						let cur = save::DIFFICULTY.iter().find(|x| x.0 == v).map_or_else(|| format!("? ({v})"), |x| x.1.to_string());
-						egui::ComboBox::from_id_salt("diff").width(FW - 8.0).selected_text(cur).show_ui(ui, |ui| {
+						egui::ComboBox::from_id_salt("diff").width(FW).selected_text(cur).show_ui(ui, |ui| {
 							for (k, t) in save::DIFFICULTY {
 								ui.selectable_value(&mut v, k, t);
 							}
@@ -1471,22 +1483,25 @@ impl App {
 						let cur = g.ranks.iter().rposition(|&(_, t)| dp >= t);
 						ui.horizontal(|ui| {
 							label(ui, LW, "Detective Rank");
-							ui.allocate_ui_with_layout(Vec2::new(FW, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-								ui.set_min_width(FW);
-								ui.label(egui::RichText::new(cur.map_or("—", |i| g.ranks[i].0)).font(f_semi(14.0)).color(p.text));
-							});
+							value_cell(ui, FW, egui::RichText::new(cur.map_or("—", |i| g.ranks[i].0)).font(f_num_semi(14.0)).color(p.text));
 							if let Some(next) = g.ranks.get(cur.map_or(0, |i| i + 1)) {
-								ui.label(egui::RichText::new(format!("{1} more to {0}", next.0, next.1 - dp)).font(f_body(12.5)).color(p.muted));
+								ui.label(egui::RichText::new(format!("{1} more to {0}", next.0, next.1 - dp)).font(f_num(12.5)).color(p.muted));
 							}
 						});
 					}
-					head(ui, "Sepith");
+					if wide {
+						ui.add_space(-0.5);
+						ui.label(egui::RichText::new("Sepith").font(f_semi(15.5)).color(p.text));
+						ui.add_space(5.5);
+					} else {
+						head(ui, "Sepith");
+					}
 					egui::Grid::new("sepith").num_columns(4).spacing([GAP, 6.0]).show(ui, |ui| {
 						for (k, nm) in SEPITH.iter().enumerate() {
 							ui.allocate_ui_with_layout(Vec2::new(LW, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
 								ui.set_min_width(LW);
 								sepith_icon(ui, &atlas, k, 24.0);
-								ui.label(egui::RichText::new(*nm).font(f_body(13.0)).color(p.muted));
+								ui.label(egui::RichText::new(*nm).font(f_num(13.0)).color(p.muted));
 							});
 							let o = g.sepith + k * 4;
 							let mut v = save::u32_at(d, o);
@@ -1528,11 +1543,12 @@ impl App {
 					let (mut h, mut m, mut s) = (t / 3600, t % 3600 / 60, t % 60);
 					ui.horizontal(|ui| {
 						label(ui, LW, "Playtime");
-						let w3 = (FW * 2.0 + LW + GAP * 2.0 - GAP * 2.0) / 3.0;
+						let w3 = [FW; 3];
+						ui.spacing_mut().item_spacing.x = GAP;
 						let mut ch = false;
-						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(drag_speed(9_999 as f64))).changed();
-						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(drag_speed(59 as f64))).changed();
-						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(drag_speed(59 as f64))).changed();
+						ch |= ui.add_sized([w3[0], 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(drag_speed(9_999 as f64))).changed();
+						ch |= ui.add_sized([w3[1], 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(drag_speed(59 as f64))).changed();
+						ch |= ui.add_sized([w3[2], 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(drag_speed(59 as f64))).changed();
 						if ch {
 							save::set_u32(d, g.time, h * 3600 + m * 60 + s);
 						}
@@ -1867,22 +1883,74 @@ impl App {
 		let r = ui.max_rect();
 		ui.painter().rect(r, 10, p.surface, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 		ui.painter().text(Pos2::new(r.min.x + 36.0, r.min.y + 40.0), Align2::LEFT_CENTER, "◆ Record ◆", f_semi(26.0), p.text);
-		ui.painter().text(Pos2::new(r.max.x - 36.0, r.min.y + 40.0), Align2::RIGHT_CENTER, format!("Information Recorded {logged}/{total}"), f_body(20.0), p.text);
-		ui.painter().line_segment([Pos2::new(r.min.x + 36.0, r.min.y + 72.0), Pos2::new(r.max.x - 36.0, r.min.y + 72.0)], Stroke::new(1.0_f32, p.div));
-		let (gap, cw) = (24.0, (r.width() - 72.0 - 24.0) / 2.0);
-		let step = ((r.height() - 108.0 - 16.0) / 5.0).min(92.0);
-		for (k, (nm, off)) in save::BATTLE_STATS.iter().enumerate() {
-			let min = Pos2::new(r.min.x + 36.0 + (k / 5) as f32 * (cw + gap), r.min.y + 100.0 + (k % 5) as f32 * step);
-			let b = Rect::from_min_size(min, Vec2::new(cw, step - 20.0));
+		let info = format!("Information Recorded {logged}/{total}");
+		let title_w = ui.fonts(|f| f.layout_no_wrap("◆ Record ◆".into(), f_semi(26.0), p.text).size().x);
+		let free = r.width() - 72.0 - title_w - 24.0;
+		let info_w = |sz: f32| ui.fonts(|f| f.layout_no_wrap(info.clone(), f_body(sz), p.text).size().x);
+		let one_line = [20.0, 18.0, 16.0, 14.0].into_iter().find(|&sz| info_w(sz) <= free);
+		let top = match one_line {
+			Some(sz) => {
+				ui.painter().text(Pos2::new(r.max.x - 36.0, r.min.y + 40.0), Align2::RIGHT_CENTER, info, f_body(sz), p.text);
+				0.0
+			}
+			None => {
+				ui.painter().text(Pos2::new(r.min.x + 36.0, r.min.y + 72.0), Align2::LEFT_CENTER, info, f_body(16.0), p.text);
+				26.0
+			}
+		};
+		ui.painter().line_segment([Pos2::new(r.min.x + 36.0, r.min.y + 72.0 + top), Pos2::new(r.max.x - 36.0, r.min.y + 72.0 + top)], Stroke::new(1.0_f32, p.div));
+		let m = if r.width() < 520.0 { 14.0 } else { 36.0 };
+		let cols = if (r.width() - 2.0 * m - 24.0) / 2.0 >= 240.0 { 2 } else { 1 };
+		let (gap, gap_v) = (24.0, if cols == 2 { 20.0 } else { 8.0 });
+		let cw = (r.width() - 2.0 * m - (cols - 1) as f32 * gap) / cols as f32;
+		let pad = if cols == 2 { 22.0 } else { 12.0 };
+		let fw = (cw * 0.34).clamp(72.0, 132.0);
+		let room = (cw - pad - fw - 18.0 - 8.0).max(40.0);
+		let one = |sz: f32| save::BATTLE_STATS.iter().all(|(nm, _)| ui.fonts(|f| f.layout_no_wrap(nm.to_string(), f_body(sz), p.text).size().x) <= room);
+		let words = |sz: f32| save::BATTLE_STATS.iter().all(|(nm, _)| nm.split(' ').all(|w| ui.fonts(|f| f.layout_no_wrap(w.to_string(), f_body(sz), p.text).size().x) <= room));
+		const SIZES: [f32; 9] = [22.0, 20.0, 18.0, 17.0, 16.0, 15.0, 14.0, 13.0, 12.0];
+		let rows = 10 / cols;
+		let y0 = r.min.y + 100.0 + top;
+		let avail = r.max.y - 16.0 - y0;
+		let lh = |sz: f32| save::BATTLE_STATS.iter().map(|(nm, _)| ui.fonts(|f| f.layout(nm.to_string(), f_body(sz), p.text, room).size().y)).fold(0.0, f32::max);
+		let row_max = ((avail / rows as f32).min(92.0) - gap_v).max(36.0);
+		let fits = |sz: f32| lh(sz) + 12.0 <= row_max;
+		let fsz = SIZES.into_iter().filter(|&sz| sz >= 14.0).find(|&sz| one(sz) && fits(sz))
+			.or_else(|| SIZES.into_iter().find(|&sz| words(sz) && fits(sz)))
+			.or_else(|| SIZES.into_iter().find(|&sz| words(sz)))
+			.unwrap_or(12.0);
+		let label_h = lh(fsz);
+		let bh = ((avail / rows as f32).min(92.0) - gap_v).max(label_h + 12.0).max(36.0);
+		let scroll = rows as f32 * (bh + gap_v) - gap_v > avail + 0.5;
+		let num_font = f_semi(if fw < 110.0 { 16.0 } else { 20.0 });
+		let mut row = |ui: &mut egui::Ui, b: Rect, k: usize| {
+			let (nm, off) = save::BATTLE_STATS[k];
 			ui.painter().rect_filled(b, 8, p.div2);
-			let field = Rect::from_center_size(Pos2::new(b.max.x - 84.0, b.center().y), Vec2::new(132.0, (b.height() - 20.0).clamp(26.0, 44.0)));
-			paint_text_clipped(ui, Rect::from_min_max(Pos2::new(b.min.x + 22.0, b.min.y), Pos2::new(field.min.x - 8.0, b.max.y)), nm, f_body(if cw < 420.0 { 17.0 } else { 22.0 }), p.text, Align2::LEFT_CENTER);
+			let field = Rect::from_center_size(Pos2::new(b.max.x - 18.0 - fw / 2.0, b.center().y), Vec2::new(fw, (b.height() - 20.0).clamp(26.0, 44.0)));
+			let lay = ui.painter().layout(nm.to_string(), f_body(fsz), p.text, room);
+			ui.painter().galley(Pos2::new(b.min.x + pad, b.center().y - lay.size().y / 2.0), lay, p.text);
 			let at = g.battle + off;
 			let mut v = save::u16_at(d, at);
 			let mut fc = ui.new_child(egui::UiBuilder::new().max_rect(field));
-			fc.style_mut().override_font_id = Some(f_semi(20.0));
+			fc.style_mut().override_font_id = Some(num_font.clone());
 			if fc.add_sized(field.size(), egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(0..=65_535).speed(0.0)).on_hover_cursor(egui::CursorIcon::Text).changed() {
 				save::set_u16(d, at, v);
+			}
+		};
+		if scroll {
+			let area = Rect::from_min_max(Pos2::new(r.min.x + m, y0), Pos2::new(r.max.x - m + 10.0, r.max.y - 8.0));
+			let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(area));
+			egui::ScrollArea::vertical().id_salt("record_rows").auto_shrink([false, false]).show(&mut cu, |ui| {
+				let (all, _) = ui.allocate_exact_size(Vec2::new(cols as f32 * cw + (cols - 1) as f32 * gap, rows as f32 * (bh + gap_v) - gap_v), egui::Sense::hover());
+				for k in 0..save::BATTLE_STATS.len() {
+					let min = all.min + Vec2::new((k / rows) as f32 * (cw + gap), (k % rows) as f32 * (bh + gap_v));
+					row(ui, Rect::from_min_size(min, Vec2::new(cw, bh)), k);
+				}
+			});
+		} else {
+			for k in 0..save::BATTLE_STATS.len() {
+				let min = Pos2::new(r.min.x + m + (k / rows) as f32 * (cw + gap), y0 + (k % rows) as f32 * (bh + gap_v));
+				row(ui, Rect::from_min_size(min, Vec2::new(cw, bh)), k);
 			}
 		}
 	}
@@ -1983,21 +2051,40 @@ impl App {
 			let v = save::bond(g, d, k);
 			let (whole, half) = ((v / n.per_heart).min(hearts), !v.is_multiple_of(n.per_heart) && v / n.per_heart < hearts);
 			let hs = 34.0;
-			let x0 = foot.max.x - 120.0 - hearts as f32 * hs;
-			let note = format!("{} pts — hearts for watched scenes are added by the game", v);
-			let nx = x0.min(foot.max.x - 20.0 - text_w(ui, &note, f_body(13.0)));
-			ui.painter().text(Pos2::new(nx, foot.min.y + 28.0), Align2::LEFT_CENTER, note, f_body(13.0), p.muted);
-			desc_w = nx - foot.min.x - 22.0 - 20.0;
+			let full = hearts as f32 * hs;
+			let aw = full.min((foot.width() * 0.5).max(hs * 4.0));
+			let x0 = foot.max.x - 120.0 - aw;
+			desc_w = x0 - foot.min.x - 22.0 - 20.0;
+			let strip = Rect::from_min_size(Pos2::new(x0, foot.min.y + 52.0), Vec2::new(aw, hs));
+			let off_id = ui.id().with(("hearts_off", k));
+			let max_off = (full - aw).max(0.0);
+			let mut off: f32 = ui.data(|m| m.get_temp(off_id)).unwrap_or(0.0);
+			if max_off > 0.0 && ui.rect_contains_pointer(strip.expand(6.0)) {
+				let dy = ui.input(|i| i.smooth_scroll_delta.y + i.smooth_scroll_delta.x);
+				off = (off - dy).clamp(0.0, max_off);
+			}
+			off = off.clamp(0.0, max_off);
+			ui.data_mut(|m| m.insert_temp(off_id, off));
+			let clip = strip.intersect(ui.clip_rect());
 			for h in 0..hearts {
-				let r = Rect::from_min_size(Pos2::new(x0 + h as f32 * hs, foot.min.y + 52.0), Vec2::splat(hs - 2.0));
+				let r = Rect::from_min_size(Pos2::new(x0 + h as f32 * hs - off, strip.min.y), Vec2::splat(hs - 2.0));
+				if !r.intersects(clip) {
+					continue;
+				}
 				let cell = if h < whole { 216 } else if h == whole && half { 200 } else { 199 };
 				if let Some(t) = &icons {
-					ui.painter().image(t.id(), r, atlas_uv(t, cell), Color32::WHITE);
+					ui.painter().with_clip_rect(clip).image(t.id(), r, atlas_uv(t, cell), Color32::WHITE);
 				}
-				let resp = ui.interact(r, ui.id().with(("heart", h)), Sense::click()).on_hover_text(format!("{} hearts", h + 1));
+				let resp = ui.interact(r.intersect(clip), ui.id().with(("heart", h)), Sense::click()).on_hover_text(format!("{} hearts", h + 1));
 				if resp.clicked() {
 					set_bond = Some((k, (h + 1) * n.per_heart));
 				}
+			}
+			if max_off > 0.0 {
+				let track = Rect::from_min_size(Pos2::new(strip.min.x, strip.max.y + 4.0), Vec2::new(aw, 4.0));
+				ui.painter().rect_filled(track, 2, scroll_track(&p));
+				let tw = aw * aw / full;
+				ui.painter().rect_filled(Rect::from_min_size(Pos2::new(track.min.x + (aw - tw) * off / max_off, track.min.y), Vec2::new(tw, 4.0)), 2, p.accent);
 			}
 			let br = Rect::from_min_size(Pos2::new(foot.max.x - 100.0, foot.min.y + 52.0), Vec2::new(80.0, 32.0));
 			if ui.put(br, egui::Button::new(egui::RichText::new("max").font(f_body(15.0)))).clicked() {
@@ -2031,7 +2118,7 @@ impl App {
 		segmented(&mut r, &p, "itab", &tabs, &mut self.item_tab, None, 32.0, 8, f_body(12.0), &[]);
 		ui.add_space(42.0);
 		ui.horizontal(|ui| {
-			ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search by name").desired_width(260.0));
+			search_box(ui, &p, "item_search", &mut self.search, "Search by name", 260.0, 28.0, p.surface);
 			extra::watch(ui.ctx(), &mut self.search);
 			ui.add_space(12.0);
 			checkbox(ui, &p, &mut self.owned_only, "In inventory", 16.0, f_body(13.0));
@@ -2210,6 +2297,9 @@ fn item_tip(ui: &mut egui::Ui, p: &Pal, it: &save::Item, atlas: &Option<egui::Te
 
 impl eframe::App for App {
 	fn update(&mut self, ctx: &egui::Context, _f: &mut eframe::Frame) {
+		relive(&mut self.status, &mut self.status_live);
+		fit_min_size(ctx, [960.0, 560.0]);
+		theme_frame(ctx, &mut self.pal);
 		let p = self.pal;
 		let slot = self.sel.and_then(|i| self.slots.get(i)).filter(|_| self.data.is_some()).map_or(String::new(), |s| format!(" — {}", s.name));
 		let t = match self.game {

@@ -290,11 +290,9 @@ struct App {
 	rods: Vec<fish::Rod>,
 	fish_tab: usize,
 	fish_sel: usize,
+	fish_open: [bool; 3],
 	fish_art: Option<fish_tab::FishArt>,
-	/// Enemies: the selected region and enemy; Achievements: the tab (in progress / completed / claimed) and the selected entry
-	///
-	/// «Враги»: выбранный регион и враг; «Достижения»: вкладка (в процессе / выполнено / забрано) и выбранное
-	mon_group: usize,
+	mon_open: std::collections::HashSet<u32>,
 	mon_sel: usize,
 	ach_tab: usize,
 	/// Enemies: New Game+ (level +50) set by hand for the slot; None = from the slot's journal
@@ -337,6 +335,7 @@ struct App {
 	faces: HashMap<u32, Option<egui::TextureHandle>>,
 	atlas: [Option<egui::TextureHandle>; 2],
 	status: (String, bool),
+	status_live: Option<(String, LangText)>,
 	dialog: Dialog<Act>,
 	/// the "Save to slot" window
 	///
@@ -502,7 +501,6 @@ fn face_image(g: Sky, tid: u32) -> Option<image::RgbaImage> {
 impl App {
 	fn new(cc: &eframe::CreationContext) -> App {
 		setup_fonts(&cc.egui_ctx);
-		number_cursor(&cc.egui_ctx);
 		tick_green();
 		set_dialog_owner(cc);
 		egui_extras::install_image_loaders(&cc.egui_ctx);
@@ -552,8 +550,9 @@ impl App {
 			rods: Vec::new(),
 			fish_tab: 0,
 			fish_sel: 0,
+			fish_open: [false; 3],
 			fish_art: None,
-			mon_group: 0,
+			mon_open: Default::default(),
 			mon_sel: 0,
 			ach_tab: 0,
 			mon_ng: None,
@@ -570,6 +569,7 @@ impl App {
 			faces: HashMap::new(),
 			atlas: [None, None],
 			status: (String::new(), false),
+			status_live: None,
 			dialog: Dialog::None,
 			slot_pick: None,
 			about: false,
@@ -717,7 +717,10 @@ impl App {
 				self.loaded = Some(l);
 				self.cur = Some(i);
 				self.scroll_sel = true;
-				self.status = (format!("Opened: {} — {}", slot_label(self.game, self.slots[i].num), self.slots[i].title), false);
+				let (game, num, t) = (self.game, self.slots[i].num, self.slots[i].title.clone());
+				let f = lang_text(move || format!("Opened: {} — {}", slot_label(game, num), t));
+				self.status = (f(), false);
+				self.status_live = Some((self.status.0.clone(), f));
 			}
 			Err(e) => self.status = (format!("✖ {e}"), true),
 		}
@@ -763,7 +766,7 @@ impl App {
 		let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 		let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
 		let root = dir.parent().and_then(|p| p.parent()).unwrap_or(dir).join("LiberlSaveEditor_backup");
-		let dst = root.join(format!("{name}_{secs}"));
+		let dst = unique_path(root.join(format!("{name}_{secs}")));
 		std::fs::create_dir_all(&dst).map_err(|e| format!("{}: {e}", dst.display()))?;
 		for e in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
 			if e.path().is_file() {
@@ -810,13 +813,23 @@ impl App {
 		let Some(l) = self.loaded.as_mut() else { return };
 		match ls::write(p, &target, l) {
 			Ok(()) => {
+				let mut lost: Vec<String> = Vec::new();
 				if target != src {
 					let main = ls::save_file(g, &target);
-					for e in std::fs::read_dir(&src).into_iter().flatten().flatten() {
-						let dst = target.join(e.file_name());
-						if e.path().is_file() && dst != main {
-							let _ = std::fs::copy(e.path(), dst);
+					match std::fs::read_dir(&src) {
+						Ok(rd) => {
+							for e in rd {
+								let Ok(e) = e else {
+									lost.push(src.display().to_string());
+									continue;
+								};
+								let dst = target.join(e.file_name());
+								if e.path().is_file() && dst != main && std::fs::copy(e.path(), &dst).is_err() {
+									lost.push(e.file_name().to_string_lossy().to_string());
+								}
+							}
 						}
+						Err(_) => lost.push(src.display().to_string()),
 					}
 				}
 				let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -826,7 +839,11 @@ impl App {
 				if let Some(k) = self.slots.iter().position(|s| s.dir == target) {
 					self.open_slot(k);
 				}
-				self.status = (format!("Saved: {} ({name}). The previous version is in LiberlSaveEditor_backup.", slot_label(self.game, num)), false);
+				self.status = if lost.is_empty() {
+					(format!("Saved: {} ({name}). The previous version is in LiberlSaveEditor_backup.", slot_label(self.game, num)), false)
+				} else {
+					(format!("⚠ Saved: {} ({name}), but the slot picture/description were not copied: {}. The previous version is in LiberlSaveEditor_backup.", slot_label(self.game, num), lost.join(", ")), true)
+				};
 				self.scan_sig = 0;
 			}
 			Err(e) => {
@@ -853,7 +870,7 @@ impl App {
 		let full = ui.max_rect();
 		let cs = cards();
 		let blurs: Vec<Option<egui::TextureHandle>> = self.textures.iter().map(|t| t.as_ref().map(|t| t.1.clone())).collect();
-		let (head, foot) = picker_bg(ui, &p, full, &blurs, self.hover_card);
+		let (head, foot) = picker_bg(ui, &p, full, &blurs, self.hover_card.or(Some(self.sel_card)));
 		ui.painter().text(Pos2::new(head.min.x + 24.0, head.center().y), Align2::LEFT_CENTER, title(), f_semi(15.0), p.text);
 		{
 			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(head.shrink2(Vec2::new(24.0, 14.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
@@ -867,8 +884,8 @@ impl App {
 		let total = cw * n + gap * (n - 1.0);
 		let x0 = full.center().x - total / 2.0;
 		let y0 = head.max.y + ((foot.min.y - head.max.y - ch - 84.0) / 2.0).max(20.0) + 84.0;
-		ui.painter().text(Pos2::new(x0, y0 - 84.0), Align2::LEFT_TOP, "Select a game", f_semi(26.0), p.text);
-		ui.painter().text(Pos2::new(x0, y0 - 44.0), Align2::LEFT_TOP, "Then pick a save slot. The editor backs up the slot before writing.", f_body(14.0), p.muted);
+		plate_text(ui, &p, Pos2::new(x0, y0 - 84.0), "Select a game", f_semi(26.0), p.text);
+		plate_text(ui, &p, Pos2::new(x0, y0 - 44.0), "Then pick a save slot. The editor backs up the slot before writing.", f_body(14.0), p.muted);
 		let mut hovered = None;
 		let mut open = None;
 		for (i, c) in cs.iter().enumerate() {
@@ -1158,6 +1175,7 @@ impl App {
 					} else if resp.hovered() {
 						ui.painter().rect_filled(r, 7, p.div2.gamma_multiply(0.6));
 					}
+					ui.painter().rect_stroke(r, 7, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 					ui.painter().text(Pos2::new(r.min.x + 10.0, r.min.y + 13.0), Align2::LEFT_CENTER, slot_label(self.game, s.num), f_mono(12.0), p.muted);
 					ui.painter().text(Pos2::new(r.max.x - 10.0, r.min.y + 11.0), Align2::RIGHT_CENTER, format!("save{:03}", s.num), f_body(11.5), p.muted);
 					let tw = r.width() - 20.0;
@@ -1233,8 +1251,8 @@ impl App {
 		let cell = |c: u32| atlas.as_ref().filter(|_| c != 0).map(|t| (t.id(), atlas_uv(t, c)));
 		let rank_rows: Vec<RankRow> = g.ranks.iter().map(|&(r, t, rew)| RankRow { name: r.into(), pts: t, rewards: rew.iter().filter(|&&i| i > 0).map(|i| self.item_of.get(i).map_or((None, format!("#{i}")), |&k| (cell(self.items[k].icon), self.items[k].name.clone()))).collect() }).collect();
 		let Some(d) = self.loaded.as_mut().map(|l| &mut l.data) else { return };
-		const LW: f32 = 128.0;
-		const RW: f32 = 170.0;
+		const LW: f32 = 118.0;
+		const RW: f32 = 196.0;
 		const FW: f32 = 96.0;
 		const GAP: f32 = 10.0;
 		const LEFT_W: f32 = 2.0 * (LW + GAP + FW) + GAP;
@@ -1248,7 +1266,7 @@ impl App {
 		let label = |ui: &mut egui::Ui, w: f32, t: &str| {
 			ui.allocate_ui_with_layout(Vec2::new(w, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
 				ui.set_min_width(w);
-				ui.label(egui::RichText::new(t).font(f_body(13.0)).color(p.muted));
+				ui.label(egui::RichText::new(t).font(f_num(13.0)).color(p.muted));
 			});
 		};
 		let num = |ui: &mut egui::Ui, v: &mut u32, max: u32, _speed: f64| ui.add_sized([FW, 26.0], egui::DragValue::new(v).clamp_existing_to_range(false).range(0..=max).speed(drag_speed(max as f64))).changed();
@@ -1263,6 +1281,7 @@ impl App {
 			}
 			ui.horizontal_top(|ui| {
 				ui.vertical(|ui| {
+					ui.set_width(LW + GAP + FW);
 					head(ui, "Currency");
 					ui.horizontal(|ui| {
 						label(ui, LW, "Mira");
@@ -1281,15 +1300,14 @@ impl App {
 						});
 					}
 				});
-				ui.add_space(24.0);
 				ui.vertical(|ui| {
 					head(ui, "Difficulty");
 					let mut v = ls::var(d, g.difficulty);
 					let v0 = v;
 					ui.horizontal(|ui| {
-						label(ui, 76.0, "Difficulty");
+						label(ui, LW, "Difficulty");
 						let cur = g.difficulties.get(v as usize).map_or_else(|| format!("? ({v})"), |x| x.to_string());
-						egui::ComboBox::from_id_salt("diff").width(FW + 30.0).selected_text(cur).show_ui(ui, |ui| {
+						egui::ComboBox::from_id_salt("diff").width(FW).selected_text(cur).show_ui(ui, |ui| {
 							for (k, t) in g.difficulties.iter().enumerate() {
 								ui.selectable_value(&mut v, k as u32, *t);
 							}
@@ -1319,14 +1337,14 @@ impl App {
 					});
 					ui.horizontal(|ui| {
 						label(ui, LW, "Rank");
-						ui.label(egui::RichText::new(cur.map_or("—", |i| g.ranks[i].0)).font(f_semi(14.0)).color(p.text));
+						value_cell(ui, FW, egui::RichText::new(cur.map_or("—", |i| g.ranks[i].0)).font(f_num_semi(14.0)).color(p.text));
 						if let Some(next) = g.ranks.get(cur.map_or(0, |i| i + 1)) {
-							ui.label(egui::RichText::new(format!("{1} more to {0}", next.0, next.1 - bp)).font(f_body(12.5)).color(p.muted));
+							ui.label(egui::RichText::new(format!("{1} more to {0}", next.0, next.1 - bp)).font(f_num(12.5)).color(p.muted));
 						}
 					});
 					ui.horizontal(|ui| {
 						label(ui, LW, "Requests Completed");
-						ui.label(egui::RichText::new(ls::requests_done(g, d).to_string()).font(f_semi(14.0)).color(p.text))
+						value_cell(ui, FW, egui::RichText::new(ls::requests_done(g, d).to_string()).font(f_num_semi(14.0)).color(p.text))
 							.on_hover_text("The game counts it from the quests completed in this playthrough. The reward counter is on the Achievements tab.");
 					});
 					head(ui, "Sepith");
@@ -1335,7 +1353,7 @@ impl App {
 							ui.allocate_ui_with_layout(Vec2::new(LW, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
 								ui.set_min_width(LW);
 								atlas_cell(ui, &atlas, CELL_SEPITH + k as u32, 24.0);
-								ui.label(egui::RichText::new(*nm).font(f_body(13.0)).color(p.muted));
+								ui.label(egui::RichText::new(*nm).font(f_num(13.0)).color(p.muted));
 							});
 							let o = g.sepith() + k * 4;
 							let mut v = ls::u32_at(d, o);
@@ -1376,11 +1394,12 @@ impl App {
 					let (mut h, mut m, mut s) = ((whole / 3600) as u32, (whole % 3600 / 60) as u32, (whole % 60) as u32);
 					ui.horizontal(|ui| {
 						label(ui, LW, "Playtime");
-						let w3 = (FW * 2.0 + LW + GAP * 2.0 - GAP * 2.0) / 3.0;
+						let w3 = [FW; 3];
+						ui.spacing_mut().item_spacing.x = GAP;
 						let mut ch = false;
-						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(drag_speed(9_999 as f64))).changed();
-						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(drag_speed(59 as f64))).changed();
-						ch |= ui.add_sized([w3, 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(drag_speed(59 as f64))).changed();
+						ch |= ui.add_sized([w3[0], 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(drag_speed(9_999 as f64))).changed();
+						ch |= ui.add_sized([w3[1], 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(drag_speed(59 as f64))).changed();
+						ch |= ui.add_sized([w3[2], 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(drag_speed(59 as f64))).changed();
 						if ch {
 							let v = (h as u64 * 3600 + m as u64 * 60 + s as u64) as f64 + frac;
 							d[at..at + 8].copy_from_slice(&v.to_le_bytes());
@@ -1422,7 +1441,7 @@ impl App {
 		let (list, have) = {
 			let Some(d) = self.loaded.as_ref().map(|l| &l.data) else { return };
 			let list = ls::lineup(g, d);
-			let have: Vec<u32> = g.records.iter().filter(|&&(_, t)| !list.contains(&t) && t < 100).map(|r| r.1).collect();
+			let have: Vec<u32> = g.records.iter().filter(|&&(_, t)| !list.contains(&t) && !ls::is_guest(g, t)).map(|r| r.1).collect();
 			(list, have)
 		};
 		let unjoined: Vec<(u32, usize)> = {
@@ -1482,7 +1501,7 @@ impl App {
 		ui.label(egui::RichText::new("Drag a card, or click two cards to swap them. Drag a card into “Can be added” to remove it from the party.").font(f_body(12.5)).color(p.muted));
 		ui.add_space(6.0);
 		let tag = |c: u32, zone: u8| {
-			if c >= 100 {
+			if ls::is_guest(g, c) {
 				"guest"
 			} else {
 				["in party", "reserve", "not in party"][zone as usize]
@@ -1594,7 +1613,7 @@ impl App {
 		let items = &self.items;
 		let item_of = &self.item_of;
 		let Some(d) = self.loaded.as_mut().map(|l| &mut l.data) else { return };
-		let packs: Vec<&Dlc> = self.dlcs.iter().filter(|pk| q.is_empty() || pk.name.to_lowercase().contains(&q)).filter(|pk| !owned_only || ls::dlc_opened(g, d, pk.id)).collect();
+		let packs: Vec<&Dlc> = self.dlcs.iter().filter(|pk| q.is_empty() || pk.name.to_lowercase().contains(&q)).filter(|pk| !owned_only || ls::dlc_received(g, d, pk.id, &pk.items)).collect();
 		ui.horizontal(|ui| {
 			ui.label(egui::RichText::new("Set value:").font(f_body(13.0)).color(p.muted));
 			for n in [0u32, 1] {
@@ -1638,7 +1657,7 @@ impl App {
 							let mut nc = ui.new_child(egui::UiBuilder::new().max_rect(nr).layout(egui::Layout::left_to_right(egui::Align::Center)));
 							let r = nc.add(egui::Label::new(egui::RichText::new(&pack.name).font(f_body(13.5)).color(p.text)).truncate().sense(Sense::click()));
 							click_tip(&nc, &r, ("pack", pack.id), |ui| contents(ui, pack));
-							let mut n = u32::from(ls::dlc_opened(g, d, pack.id));
+							let mut n = u32::from(ls::dlc_received(g, d, pack.id, &pack.items));
 							let mut fc = ui.new_child(egui::UiBuilder::new().max_rect(field));
 							{
 								let v = &mut fc.style_mut().visuals.widgets;
@@ -1681,7 +1700,11 @@ impl App {
 		let icons = self.enemy_atlas(ctx);
 		let model_id = self.mons.get(self.mon_sel).map_or(0, |m| m.id);
 		let model = self.mon_model(ctx, model_id);
-		let Some(d) = self.loaded.as_ref().map(|l| &l.data) else { return };
+		let mut open = std::mem::take(&mut self.mon_open);
+		let Some(d) = self.loaded.as_ref().map(|l| &l.data) else {
+			self.mon_open = open;
+			return;
+		};
 		let mut groups: Vec<(u32, String)> = Vec::new();
 		for m in &self.mons {
 			if !groups.iter().any(|x| x.0 == m.group) {
@@ -1691,32 +1714,19 @@ impl App {
 		if groups.is_empty() {
 			return;
 		}
-		self.mon_group = self.mon_group.min(groups.len() - 1);
 		let auto_ng = ls::ng_plus_guess(g, d, &self.mons);
 		let mut ng = match self.mon_ng {
 			Some((slot, v)) if Some(slot) == self.cur => v,
 			_ => auto_ng,
 		};
 		let mut set: Vec<(usize, bool)> = Vec::new();
-		let labels: Vec<String> = groups
-			.iter()
-			.map(|(gid, n)| {
-				let all = self.mons.iter().filter(|m| m.logs && m.group == *gid).count();
-				let on = self.mons.iter().filter(|m| m.logs && m.group == *gid && ls::mon_logged(g, d, m.id)).count();
-				format!("{n}  {on}/{all}")
-			})
-			.collect();
-		let lr: Vec<&str> = labels.iter().map(String::as_str).collect();
-		segmented_rows(ui, &p, "mgroups", &lr, &mut self.mon_group, 32.0, 8, f_body(13.0));
-		ui.add_space(8.0);
 		let save_diff = ls::var(d, g.difficulty);
 		let mut diff = self.mon_diff.filter(|x| x.0 == self.cur).map_or(save_diff, |x| x.1);
 		let total = self.mons.iter().filter(|m| m.logs).count();
 		let done = ls::mons_logged_count(g, d, &self.mons) as usize;
-		let gid = groups[self.mon_group].0;
 		let title = format!("Logged {done} of {total} in total");
 		let ng_text = format!("New Game+ (enemy level +{})", ls::ng_plus_levels(g));
-		let names = ["Clear all", "Log all", "Whole region"];
+		let names = ["Clear all", "Log all"];
 		let need = text_w(ui, &title, f_semi(14.0)) + text_w(ui, &ng_text, f_body(13.0)) + 320.0 + names.iter().map(|t| small_button_w(ui, t)).sum::<f32>();
 		let one = need <= ui.available_width();
 		let mons = &self.mons;
@@ -1726,9 +1736,6 @@ impl App {
 			}
 			if small_button(ui, &p, names[1], None, 28.0, true, p.text).clicked() {
 				set.extend((0..mons.len()).map(|i| (i, true)));
-			}
-			if small_button(ui, &p, names[2], None, 28.0, true, p.text).clicked() {
-				set.extend((0..mons.len()).filter(|&i| mons[i].group == gid).map(|i| (i, true)));
 			}
 		};
 		ui.horizontal(|ui| {
@@ -1744,6 +1751,8 @@ impl App {
 				.width(110.0)
 				.selected_text(name)
 				.show_ui(ui, |ui| {
+					ui.set_min_width(230.0);
+					ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
 					for (k, t) in g.difficulties.iter().enumerate() {
 						let t = if k as u32 == save_diff { format!("{t} — this save") } else { t.to_string() };
 						ui.selectable_value(&mut diff, k as u32, t);
@@ -1760,9 +1769,8 @@ impl App {
 			ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| buttons(ui, &mut set));
 		}
 		ui.add_space(6.0);
-		let idx: Vec<usize> = (0..self.mons.len()).filter(|&i| self.mons[i].shown && self.mons[i].group == gid).collect();
-		if !idx.contains(&self.mon_sel) {
-			self.mon_sel = idx.first().copied().unwrap_or(0);
+		if self.mon_sel >= self.mons.len() {
+			self.mon_sel = 0;
 		}
 		const ROW: f32 = 48.0;
 		/// the smallest enemy card (the game's layout 1365x850 x 0.45)
@@ -1776,36 +1784,54 @@ impl App {
 			ui.allocate_ui_with_layout(Vec2::new(lw, h), egui::Layout::top_down(egui::Align::Min), |ui| {
 				egui::Frame::new().fill(p.surface).corner_radius(8).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
 					ui.set_min_size(Vec2::new(lw - 16.0, h - 16.0));
-					egui::ScrollArea::vertical().id_salt(("mlist", gid)).auto_shrink([false, false]).show(ui, |ui| {
+					egui::ScrollArea::vertical().id_salt("mlist").auto_shrink([false, false]).show(ui, |ui| {
 						ui.spacing_mut().item_spacing.y = 4.0;
-						for &i in &idx {
-							let m = &self.mons[i];
-							let en = self.enemies.get(&m.id);
-							ui.horizontal(|ui| {
-								ui.set_height(ROW);
-								let on = ls::mon_logged(g, d, m.id);
-								let tip = if on { "Logged — click to remove from the log" } else { "Not in the log — click to log" };
-								if !m.logs {
-									ui.add_space(26.0 + ui.spacing().item_spacing.x);
-								} else if tick(ui, if on { 2 } else { 0 }).on_hover_text(tip).clicked() {
-									set.push((i, !on));
+						for (gid, gname) in &groups {
+							let idx: Vec<usize> = (0..self.mons.len()).filter(|&i| self.mons[i].shown && self.mons[i].group == *gid).collect();
+							if idx.is_empty() {
+								continue;
+							}
+							let logs: Vec<usize> = idx.iter().copied().filter(|&i| self.mons[i].logs).collect();
+							let done = logs.iter().filter(|&&i| ls::mon_logged(g, d, self.mons[i].id)).count();
+							let is_open = open.contains(gid);
+							if folder_row(ui, &p, is_open, gname, done, logs.len()).clicked() {
+								if !open.remove(gid) {
+									open.insert(*gid);
 								}
-								let (r, resp) = list_row(ui, &p, ROW, self.mon_sel == i);
-								if let (Some(t), Some(c)) = (&icons, en.and_then(|e| e.cell)) {
-									let s = t.size();
-									let (w, h) = (128.0 / s[0] as f32, 64.0 / s[1] as f32);
-									let uv = Rect::from_min_size(Pos2::new((c % 16) as f32 * w, (c / 16) as f32 * h), Vec2::new(w, h));
-									ui.painter().image(t.id(), Rect::from_min_size(r.min + Vec2::new(4.0, 2.0), Vec2::new((ROW - 4.0) * 2.0, ROW - 4.0)), uv, Color32::WHITE);
-								}
-								let x = r.min.x + 18.0 + (ROW - 4.0) * 2.0;
-								let tr_ = Rect::from_min_max(Pos2::new(x, r.min.y), Pos2::new(r.max.x - 6.0, r.max.y));
-								let w = ui.painter().layout_no_wrap(m.name.clone(), f_body(15.0), p.text).size().x;
-								paint_text_clipped(ui, tr_, &m.name, f_body(15.0), if on || !m.logs { p.text } else { p.muted }, Align2::LEFT_CENTER);
-								let resp = if w > tr_.width() { resp.on_hover_text(&m.name) } else { resp };
-								if resp.clicked() {
-									new_sel = Some(i);
-								}
-							});
+							}
+							if !is_open {
+								continue;
+							}
+							for &i in &idx {
+								let m = &self.mons[i];
+								let en = self.enemies.get(&m.id);
+								ui.horizontal(|ui| {
+									ui.set_height(ROW);
+									let on = ls::mon_logged(g, d, m.id);
+									let tip = if on { "Logged — click to remove from the log" } else { "Not in the log — click to log" };
+									if !m.logs {
+										ui.add_space(26.0 + ui.spacing().item_spacing.x);
+									} else if tick(ui, if on { 2 } else { 0 }).on_hover_text(tip).clicked() {
+										set.push((i, !on));
+									}
+									let (r, resp) = list_row(ui, &p, ROW, self.mon_sel == i);
+									if let (Some(t), Some(c)) = (&icons, en.and_then(|e| e.cell)) {
+										let s = t.size();
+										let (w, h) = (128.0 / s[0] as f32, 64.0 / s[1] as f32);
+										let uv = Rect::from_min_size(Pos2::new((c % 16) as f32 * w, (c / 16) as f32 * h), Vec2::new(w, h));
+										ui.painter().image(t.id(), Rect::from_min_size(r.min + Vec2::new(4.0, 2.0), Vec2::new((ROW - 4.0) * 2.0, ROW - 4.0)), uv, Color32::WHITE);
+									}
+									let x = r.min.x + 18.0 + (ROW - 4.0) * 2.0;
+									let tr_ = Rect::from_min_max(Pos2::new(x, r.min.y), Pos2::new(r.max.x - 6.0, r.max.y));
+									let w = ui.painter().layout_no_wrap(m.name.clone(), f_body(15.0), p.text).size().x;
+									paint_text_clipped(ui, tr_, &m.name, f_body(15.0), if on || !m.logs { p.text } else { p.muted }, Align2::LEFT_CENTER);
+									let resp = if w > tr_.width() { resp.on_hover_text(&m.name) } else { resp };
+									if resp.clicked() {
+										new_sel = Some(i);
+									}
+								});
+							}
+							ui.add_space(4.0);
 						}
 					}).middle_scroll(ui);
 				});
@@ -1823,6 +1849,7 @@ impl App {
 				});
 			}
 		});
+		self.mon_open = open;
 		if let Some(i) = new_sel {
 			self.mon_sel = i;
 		}
@@ -2066,7 +2093,12 @@ impl App {
 						1 => "uncheck (right click — reward claimed)",
 						_ => "back to Completed",
 					};
-					let act = ach_row(ui, &p, &AchRow { id: egui::Id::new(("ach", a.id, tab)), done: st > 0, name: &a.name, rewards: &rewards, counter: ls::ach_counter(g, d, a.kind).map(|c| (c, a.goal)), slider: a.kind != ls::MONS_TYPE && a.kind != fish::ACH_TYPE && st == 0, tip, check: None });
+					let reward_tip = |ui: &mut egui::Ui, j: usize| {
+						if let Some(&k) = a.rewards.get(j).and_then(|(id, _)| self.item_of.get(id)) {
+							item_tip(ui, &p, &self.items[k], &atlas);
+						}
+					};
+					let act = ach_row(ui, &p, &AchRow { id: egui::Id::new(("ach", a.id, tab)), done: st > 0, name: &a.name, rewards: &rewards, counter: ls::ach_counter(g, d, a.kind).map(|c| (c, a.goal)), slider: a.kind != ls::MONS_TYPE && a.kind != fish::ACH_TYPE && st == 0, tip, check: None, reward_tip: Some(&reward_tip) });
 					if act.clicked && !(st == 0 && a.kind == ls::MONS_TYPE) {
 						new_state = Some((i, [1u8, 0, 1][st]));
 					}
@@ -2122,7 +2154,7 @@ impl App {
 		segmented(&mut r, &p, "itab", &labels, &mut self.item_tab, None, 32.0, 8, f_body(12.0), &[]);
 		ui.add_space(42.0);
 		ui.horizontal(|ui| {
-			ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search by name").desired_width(260.0));
+			search_box(ui, &p, "item_search", &mut self.search, "Search by name", 260.0, 28.0, p.surface);
 			extra::watch(ui.ctx(), &mut self.search);
 			ui.add_space(12.0);
 			checkbox(ui, &p, &mut self.owned_only, "In inventory", 16.0, f_body(13.0));
@@ -2263,6 +2295,9 @@ impl App {
 
 impl eframe::App for App {
 	fn update(&mut self, ctx: &egui::Context, _f: &mut eframe::Frame) {
+		relive(&mut self.status.0, &mut self.status_live);
+		fit_min_size(ctx, [1000.0, 620.0]);
+		theme_frame(ctx, &mut self.pal);
 		let p = self.pal;
 		let slot = self.cur.and_then(|i| self.slots.get(i)).filter(|_| self.loaded.is_some()).map_or(String::new(), |s| format!(" — {}", slot_label(self.game, s.num)));
 		let t = match self.picked {

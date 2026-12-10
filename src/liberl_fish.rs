@@ -1,10 +1,3 @@
-//! Sky 2nd fishing tab, laid out like the game's notebook: sections Fish Caught, Small, Medium, Large; the list on the left,
-//! the sheet on the right (fishnote_sky2.webp, coordinates in pixels of the game's 1920x1080 screen), the fish are cut from
-//! screenshots (fish_sky2.webp, 630x456).
-//!
-//! Вкладка «Рыбалка» Sky 2nd — по книжке игры: разделы Fish Caught, Small, Medium, Large; слева список, справа лист
-//! (fishnote_sky2.webp, координаты — точки экрана игры 1920×1080), рыбы — вырезки со снимков (fish_sky2.webp, 630×456).
-
 use super::*;
 
 const INK: Color32 = Color32::from_rgb(33, 80, 115);
@@ -98,11 +91,10 @@ impl App {
 		let Some(d) = self.loaded.as_ref().map(|l| &l.data) else { return };
 		let counts = fish::counts(d, &self.fish);
 		let mut edits: Vec<Edit> = Vec::new();
-		let labels: Vec<String> = std::iter::once("Fish Caught".to_string()).chain(fish::KINDS.iter().zip(&counts).map(|(n, c)| format!("{n}  {}/{}", c.0, c.2))).collect();
-		let lr: Vec<&str> = labels.iter().map(String::as_str).collect();
 		let mut tab = self.fish_tab;
+		let mut open = self.fish_open;
 		ui.horizontal(|ui| {
-			segmented(ui, &p, "fgroups", &lr, &mut tab, None, 32.0, 8, f_body(13.0), &[]);
+			ui.set_height(32.0);
 			ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
 				if small_button(ui, &p, "Clear all", None, 28.0, true, p.muted).clicked() {
 					edits.extend((0..self.fish.len()).map(|i| Edit::Mark(i, false)));
@@ -112,7 +104,6 @@ impl App {
 				}
 			});
 		});
-		self.fish_tab = tab;
 		ui.add_space(6.0);
 		let art = self.fish_art.as_ref().unwrap();
 		let h = ui.available_height();
@@ -125,22 +116,29 @@ impl App {
 			c.img([0.0, 0.0, BOOK.x, BOOK.y], book);
 			c
 		};
-		if tab == 0 {
-			let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
-			let c = sheet(ui, area);
-			self.fish_page(ui, &c, &atlas, d, counts, &mut edits);
-		} else {
-			let idx: Vec<usize> = (0..self.fish.len()).filter(|&i| self.fish[i].group() == tab - 1).collect();
-			if !idx.contains(&sel) {
-				sel = idx[0];
-			}
-			ui.horizontal_top(|ui| {
-				ui.allocate_ui_with_layout(Vec2::new(290.0, h), egui::Layout::top_down(egui::Align::Min), |ui| {
-					egui::Frame::new().fill(p.surface).corner_radius(8).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
-						ui.set_min_size(Vec2::new(274.0, h - 16.0));
-						egui::ScrollArea::vertical().id_salt(("flist", tab)).auto_shrink([false, false]).show(ui, |ui| {
-							ui.spacing_mut().item_spacing.y = 4.0;
-							for &i in &idx {
+		if sel >= self.fish.len() {
+			sel = 0;
+		}
+		let list_w = if ui.available_width() < 760.0 { (ui.available_width() * 0.34).clamp(200.0, 290.0) } else { 290.0 };
+		ui.horizontal_top(|ui| {
+			ui.allocate_ui_with_layout(Vec2::new(list_w, h), egui::Layout::top_down(egui::Align::Min), |ui| {
+				egui::Frame::new().fill(p.surface).corner_radius(8).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+					ui.set_min_size(Vec2::new(list_w - 16.0, h - 16.0));
+					egui::ScrollArea::vertical().id_salt("flist").auto_shrink([false, false]).show(ui, |ui| {
+						ui.spacing_mut().item_spacing.y = 4.0;
+						let (r, resp) = list_row(ui, &p, ROW - 4.0, tab == 0);
+						ui.painter().text(r.center(), Align2::CENTER_CENTER, "Fish Caught", f_semi(16.0), p.text);
+						if resp.clicked() {
+							tab = 0;
+						}
+						for (g, kind) in fish::KINDS.iter().enumerate() {
+							if folder_row(ui, &p, open[g], kind, counts[g].0 as usize, counts[g].2 as usize).clicked() {
+								open[g] = !open[g];
+							}
+							if !open[g] {
+								continue;
+							}
+							for i in (0..self.fish.len()).filter(|&i| self.fish[i].group() == g) {
 								let r0 = fish::rec(d, i);
 								let on = r0.caught > 0;
 								ui.horizontal(|ui| {
@@ -154,7 +152,7 @@ impl App {
 									if tick(ui, st).on_hover_text(tip).clicked() {
 										edits.push(Edit::Mark(i, st != 2));
 									}
-									let (r, resp) = list_row(ui, &p, ROW, sel == i);
+									let (r, resp) = list_row(ui, &p, ROW, tab != 0 && sel == i);
 									let q = Rect::from_min_size(r.min + Vec2::new(4.0, 4.0), Vec2::new(80.0, ROW - 8.0));
 									ui.painter().rect_filled(q, 4, if on { PAPER } else { PAPER.gamma_multiply(0.45) });
 									if ui.is_rect_visible(q)
@@ -167,22 +165,28 @@ impl App {
 									}
 									let x0 = q.max.x + 10.0;
 									let nm = self.fish_name(self.fish[i].item).to_string();
-									let w = ui.painter().layout_no_wrap(nm.clone(), f_body(15.0), p.text).size().x;
-									let size = 15.0 * ((r.max.x - 8.0 - x0) / w.max(1.0)).min(1.0);
+									let tw = ui.painter().layout_no_wrap(nm.clone(), f_body(15.0), p.text).size().x;
+									let size = 15.0 * ((r.max.x - 8.0 - x0) / tw.max(1.0)).min(1.0);
 									ui.painter().text(Pos2::new(x0, r.center().y), Align2::LEFT_CENTER, nm, f_body(size), if on { p.text } else { p.muted });
 									if resp.clicked() {
-										sel = i;
+										(sel, tab) = (i, 1);
 									}
 								});
 							}
-						}).middle_scroll(ui);
-					});
+							ui.add_space(4.0);
+						}
+					}).middle_scroll(ui);
 				});
-				let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
-				let c = sheet(ui, area);
-				self.fish_card(ui, &c, &atlas, d, sel, &mut edits);
 			});
-		}
+			let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
+			let c = sheet(ui, area);
+			if tab == 0 {
+				self.fish_page(ui, &c, &atlas, d, counts, &mut edits);
+			} else {
+				self.fish_card(ui, &c, &atlas, d, sel, &mut edits);
+			}
+		});
+		(self.fish_tab, self.fish_open) = (tab, open);
 		self.fish_sel = sel;
 		if edits.is_empty() {
 			return;

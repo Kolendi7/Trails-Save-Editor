@@ -959,14 +959,7 @@ pub fn set_dlc_opened(g: &Profile, d: &mut [u8], id: u32, opened: bool) {
 	if opened { d[o] |= m } else { d[o] &= !m }
 }
 
-/// DLC set: the "received" mark and its items. 1 = the set's items get its count (more than already owned is not lowered),
-/// 0 = their count becomes 0. Without the purchased DLC the game does not give the set, so the editor puts the contents in itself.
-///
-/// Набор DLC: отметка «получен» и его предметы. 1 — предметы набора получают его количество
-/// (больше уже имеющегося не убавляется), 0 — их количество 0. Без купленного DLC игра набор не выдаёт — редактор
-/// кладёт содержимое сам.
-pub fn set_dlc(g: &Profile, d: &mut [u8], id: u32, items: &[(usize, u32)], on: bool) {
-	set_dlc_opened(g, d, id, on);
+pub fn set_dlc(g: &Profile, d: &mut [u8], _id: u32, items: &[(usize, u32)], on: bool) {
 	for &(it, n) in items {
 		if it > g.item_max_id || g.items + it * 4 + 4 > d.len() {
 			continue;
@@ -974,6 +967,10 @@ pub fn set_dlc(g: &Profile, d: &mut [u8], id: u32, items: &[(usize, u32)], on: b
 		let v = if on { item_count(g, d, it).max(n).min(item_max(g)) } else { 0 };
 		set_item_count(g, d, it, v);
 	}
+}
+
+pub fn dlc_received(g: &Profile, d: &[u8], id: u32, items: &[(usize, u32)]) -> bool {
+	dlc_opened(g, d, id) || (!items.is_empty() && items.iter().all(|&(it, n)| it <= g.item_max_id && item_count(g, d, it) >= n.min(item_max(g))))
 }
 
 /// How much the count field in the save holds (u16 in Daybreak II / Horizon, a byte in Daybreak).

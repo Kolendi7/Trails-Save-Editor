@@ -104,6 +104,7 @@ pub struct Profile {
 	/// записи персонажей, которые известны: (номер записи, номер t_name). Основные — как строки t_name (Tita — 5-я
 	/// запись, но номер t_name 6), гости узнаны по крафтам (28xx — Anelace, 33xx — Kurt и т. д.)
 	pub records: &'static [(usize, u32)],
+	pub playable: &'static [u32],
 	/// party line-up: u16 t_name numbers, ending with 0xFFFF; the first four are in battle
 	///
 	/// состав отряда: u16 номеров t_name, конец — 0xFFFF; первые четверо — в бою
@@ -141,9 +142,10 @@ pub const LINEUP_MAX: usize = 32;
 /// первые места состава — в бою
 pub const LINEUP_ACTIVE: usize = 4;
 
-/// Character name by t_name number (English, as in the game).
-///
-/// Имя персонажа по номеру t_name (английское, как в игре).
+pub fn is_guest(g: &Profile, tid: u32) -> bool {
+	tid >= 100 && !g.playable.contains(&tid)
+}
+
 pub fn who(tid: u32) -> &'static str {
 	match tid {
 		0 => "Estelle",
@@ -237,14 +239,7 @@ pub fn set_dlc_opened(g: &Profile, d: &mut [u8], id: u32, opened: bool) {
 	}
 }
 
-/// DLC set: the "received" mark and its items. 1 = the set's items get its count (more than already owned is not lowered),
-/// 0 = their count becomes 0. Without the purchased DLC the game does not give the set, so the editor puts the contents in itself.
-///
-/// Набор DLC: отметка «получен» и его предметы. 1 — предметы набора получают его количество
-/// (больше уже имеющегося не убавляется), 0 — их количество 0. Без купленного DLC игра набор не выдаёт — редактор
-/// кладёт содержимое сам.
-pub fn set_dlc(g: &Profile, d: &mut [u8], id: u32, items: &[(usize, u32)], on: bool) {
-	set_dlc_opened(g, d, id, on);
+pub fn set_dlc(g: &Profile, d: &mut [u8], _id: u32, items: &[(usize, u32)], on: bool) {
 	for &(it, n) in items {
 		if it > g.item_max_id || g.items + it * 4 + 4 > d.len() {
 			continue;
@@ -252,6 +247,10 @@ pub fn set_dlc(g: &Profile, d: &mut [u8], id: u32, items: &[(usize, u32)], on: b
 		let v = if on { item_count(g, d, it).max(n) } else { 0 };
 		set_item_count(g, d, it, v);
 	}
+}
+
+pub fn dlc_received(g: &Profile, d: &[u8], id: u32, items: &[(usize, u32)]) -> bool {
+	dlc_opened(g, d, id) || (!items.is_empty() && items.iter().all(|&(it, n)| it <= g.item_max_id && g.items + it * 4 + 4 <= d.len() && item_count(g, d, it) >= n))
 }
 
 pub fn record_of(g: &Profile, tid: u32) -> Option<usize> {
@@ -340,6 +339,7 @@ pub static SKY1: Profile = Profile {
 	items_tsv: "sky1_items.tsv",
 	names: &["Estelle", "Joshua", "Scherazard", "Olivier", "Kloe", "Tita", "Agate", "Zin"],
 	records: &[(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 6), (6, 5), (7, 7), (22, 101), (23, 100)],
+	playable: &[],
 	lineup: 0x41454,
 	rec_crafts: 360,
 	rec_quartz: 552,
@@ -392,6 +392,7 @@ pub static SKY2: Profile = Profile {
 	items_tsv: "sky2_items.tsv",
 	names: &["Estelle", "Joshua", "Scherazard", "Olivier", "Kloe", "Tita", "Agate", "Zin"],
 	records: &[(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 6), (6, 5), (7, 7), (22, 101), (23, 100), (24, 106), (25, 119), (26, 107), (27, 112)],
+	playable: &[101, 106, 107, 112, 119],
 	lineup: 0x51454,
 	rec_crafts: 360,
 	rec_quartz: 552,
