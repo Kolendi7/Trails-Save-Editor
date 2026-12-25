@@ -1,19 +1,19 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-//! Liberl Save Editor: save editor for the Trails in the Sky 1st / 2nd Chapter remakes.
-//! Game selection screen (covers), then the save slots and the tabs: General (mira, bracer notebook and rank, sepith, battle
-//! records, play time, difficulty), Party (level, EXP, HP, EP, CP from the character records), Items (counts by the tabs of the
-//! game's Item menu, with the game's icons). Before writing, the slot is copied to LiberlSaveEditor_backup next to the save
-//! folder; the checksum is recalculated. Tips, Ctrl+S, arrow keys for the neighbouring slot, dropping a save file on the
-//! window, auto-refresh of the slot list.
+//! Liberl Save Editor: save editor for the remakes Trails in the Sky 1st / 2nd Chapter (the third game when it is released). The game selection
+//! screen (covers), then the save slots and the tabs: General (mira, bracer notebook and rank, sepith, battle records, play time,
+//! difficulty), Party (level, EXP, HP, EP, CP by the character records), Items (counts by the tabs of the game's Item menu, with the
+//! game's icons), Enemies, Fishing, Achievements. Before writing, the slot is copied to the Backups folder next to the program; the
+//! checksum is recalculated. Tips, Ctrl+S, arrows for the next slot, a save file can be dropped onto the window, the slot list updates itself.
 //!
-//! Liberl Save Editor — редактор сохранений ремейков Trails in the Sky 1st / 2nd Chapter.
-//! Экран выбора игры (обложки), затем слоты сохранений и вкладки: «Общее» (мира, книжка брейсера и ранг, сепит, боевые
-//! записи, время игры, сложность), «Отряд» (уровень, опыт, HP, EP, CP по записям персонажей), «Предметы» (количество
-//! по вкладкам меню Item игры, со значками игры). Перед записью — копия слота в LiberlSaveEditor_backup рядом с папкой
-//! сохранений; сумма пересчитывается. Подсказки, Ctrl+S, стрелки — соседний слот, перетаскивание файла сохранения на окно,
-//! автообновление списка слотов.
+//! Liberl Save Editor — редактор сохранений ремейков Trails in the Sky 1st / 2nd Chapter (третья игра — когда выйдет). Экран выбора
+//! игры (обложки), затем слоты сохранений и вкладки: «Общее» (мира, книжка брейсера и ранг, сепит, боевые записи, время игры,
+//! сложность), «Отряд» (уровень, опыт, HP, EP, CP по записям персонажей), «Предметы» (количество по вкладкам меню Item игры, со
+//! значками игры), «Враги», «Рыбалка», «Достижения». Перед записью — копия слота в папке Backups рядом с программой; сумма
+//! пересчитывается. Подсказки, Ctrl+S, стрелки — соседний слот, перетаскивание файла сохранения на окно, автообновление списка слотов.
 
 
+mod cli_common;
+mod save_cli;
 mod gui_common;
 mod extra;
 
@@ -30,6 +30,8 @@ fn title() -> &'static str {
 	TITLE
 }
 
+#[path = "liberl_notebook.rs"]
+mod notebook;
 #[path = "liberl_fish.rs"]
 mod fish_tab;
 
@@ -276,6 +278,10 @@ struct App {
 	///
 	/// показывать служебные предметы (◆, «Unavailable»)
 	show_service: bool,
+	/// "Show hidden characters (◆)" in About: the hidden ones in "Can be added" and the IDs next to the names
+	///
+	/// «Показывать скрытых персонажей (◆)» в «О программе»: спрятанные в «Можно добавить» и ID у имён
+	show_hidden: bool,
 	collapsed: HashSet<String>,
 	items: Vec<Item>,
 	/// enemy journal and achievements (Enemies and Achievements tabs), search on the Enemies tab
@@ -290,8 +296,15 @@ struct App {
 	rods: Vec<fish::Rod>,
 	fish_tab: usize,
 	fish_sel: usize,
+	/// opened folders Small / Medium / Large
+	///
+	/// раскрытые папки Small / Medium / Large
 	fish_open: [bool; 3],
 	fish_art: Option<fish_tab::FishArt>,
+	/// Enemies: the chosen region and enemy; Achievements: the tab (in progress / completed / claimed) and the chosen one; opened area folders in the enemy list
+	///
+	/// «Враги»: выбранный регион и враг; «Достижения»: вкладка (в процессе / выполнено / забрано) и выбранное
+	/// раскрытые папки мест в списке врагов
 	mon_open: std::collections::HashSet<u32>,
 	mon_sel: usize,
 	ach_tab: usize,
@@ -335,6 +348,9 @@ struct App {
 	faces: HashMap<u32, Option<egui::TextureHandle>>,
 	atlas: [Option<egui::TextureHandle>; 2],
 	status: (String, bool),
+	/// how to build the status line again after a language change (relive)
+	///
+	/// как собрать строку состояния заново после смены языка (relive)
 	status_live: Option<(String, LangText)>,
 	dialog: Dialog<Act>,
 	/// the "Save to slot" window
@@ -466,8 +482,8 @@ fn lineup_move(list: &mut Vec<u32>, have: &[u32], a: LPos, zone: u8) {
 	}
 }
 
-fn who_name(tid: u32) -> String {
-	match ls::who(tid) {
+fn who_name(g: &ls::Profile, tid: u32) -> String {
+	match ls::who_in(g, tid) {
 		"" => format!("#{tid}"),
 		n => n.to_string(),
 	}
@@ -501,10 +517,11 @@ fn face_image(g: Sky, tid: u32) -> Option<image::RgbaImage> {
 impl App {
 	fn new(cc: &eframe::CreationContext) -> App {
 		setup_fonts(&cc.egui_ctx);
-		tick_green();
+		editor_look();
 		set_dialog_owner(cc);
 		egui_extras::install_image_loaders(&cc.egui_ctx);
 		let st = Settings::load("LiberlSaveEditor.ini", "LiberlSaveEditor");
+		zones_load(st.get("zones"));
 		let pal = Pal::get(st.get("dark") != Some("0"));
 		apply_visuals(&cc.egui_ctx, &pal);
 		let zoom = st.get("zoom").and_then(|v| v.parse().ok()).unwrap_or(1.0f32).clamp(0.7, 1.6);
@@ -523,6 +540,7 @@ impl App {
 			})
 			.collect();
 		let show_service = st.get("show_service") == Some("1");
+		let show_hidden = st.get("show_hidden") == Some("1");
 		let collapsed = st.get("ach_folded").unwrap_or("").split(',').filter(|k| !k.is_empty()).map(str::to_string).collect();
 		App {
 			pal,
@@ -542,6 +560,7 @@ impl App {
 			search: String::new(),
 			owned_only: true,
 			show_service,
+			show_hidden,
 			collapsed,
 			items: Vec::new(),
 			mons: Vec::new(),
@@ -599,12 +618,35 @@ impl App {
 		self.enemy_atlas[k].clone()
 	}
 
-	/// Enemy picture (journal number): your own "Enemies\<game>\<number>.png" next to the program, otherwise from data.dat; none = None.
+	/// Sheet under the enemy card: the right page of the game's own General notebook, `<game>/general/pages-light|graphite.png`; without the picture, the sheet's colour.
 	///
-	/// Картинка врага (номер журнала): своя «Враги\<игра>\<номер>.png» рядом с программой, иначе из data.dat; нет — None.
+	/// Лист под карточкой врага — правая страница книжки «Общего» своей игры, `<игра>/general/pages-light|graphite.png`; без картинки — цвет листа.
+	fn enemy_sheet(&self, ui: &egui::Ui, pt: &egui::Painter, rect: Rect) {
+		let p = self.pal;
+		pt.rect_filled(rect, 5, if p.dark { Color32::from_rgb(48, 50, 54) } else { Color32::from_rgb(246, 247, 248) });
+		if let Some(g) = self.game {
+			let name = format!("{}/general/pages-{}.png", sky_folder(g), if p.dark { "graphite" } else { "light" });
+			if let Some(t) = self.pics.get(ui.ctx(), &name, egui::TextureOptions::LINEAR, plain, || kiseki_tool::pack::get(&name)) {
+				egui::Image::new(&t).uv(Rect::from_min_max(Pos2::new(0.5, 0.0), Pos2::new(1.0, 1.0))).corner_radius(5).paint_at(ui, rect);
+			}
+		}
+		pt.rect_stroke(rect, 5, Stroke::new(2.0_f32, if p.dark { p.div } else { Color32::from_rgb(164, 166, 173) }), StrokeKind::Inside);
+	}
+
+	/// Paper under an enemy picture (light theme): the common background of the game's Enemies screen, cut out of the enemy pictures.
+	///
+	/// Бумага под картинкой врага (светлая тема): общий фон снимков экрана Enemies, вырезан из картинок врагов.
+	fn model_bg(&self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
+		let name = format!("{}/enemies/model-bg.webp", sky_folder(self.game?));
+		self.pics.get(ctx, &name, egui::TextureOptions::LINEAR, plain, || kiseki_tool::pack::get(&name))
+	}
+
+	/// Enemy picture (journal number): your own `<number>.png` in the enemy folder next to the program, otherwise from data.dat; None if there is none. The background of the data.dat pictures is cut out (transparency as in the game, `premultiplied`).
+	///
+	/// Картинка врага (номер журнала): своя `<номер>.png` в папке врагов рядом с программой, иначе из data.dat; нет — None. Фон у картинок data.dat вырезан (прозрачность — как в игре, `premultiplied`).
 	fn mon_model(&self, ctx: &egui::Context, id: usize) -> Option<egui::TextureHandle> {
 		let name = format!("{}/{id}.webp", sky_folder(self.game?));
-		self.pics.get(ctx, &name, egui::TextureOptions::LINEAR, plain, || {
+		self.pics.get(ctx, &name, egui::TextureOptions::LINEAR, premultiplied, || {
 			let own = std::env::current_exe().ok()?.parent()?.join("Enemies").join(name.replace(".webp", ".png"));
 			std::fs::read(own).ok().or_else(|| kiseki_tool::pack::get(&name))
 		})
@@ -639,6 +681,7 @@ impl App {
 	fn save_settings(&mut self) {
 		self.settings.set("dark", if self.pal.dark { "1" } else { "0" });
 		self.settings.set("game", &self.sel_card.to_string());
+		self.settings.set("zones", &zones_text());
 		self.settings.set("zoom", &format!("{:.2}", self.zoom));
 		if let Some(g) = self.game {
 			self.settings.set(&format!("dir_{}", if g == Sky::First { 1 } else { 2 }), &self.dir);
@@ -754,19 +797,12 @@ impl App {
 		}
 	}
 
-	/// Copy of the slot before writing: <save folder>\..\LiberlSaveEditor_backup\saveNNN_<time>
+	/// Copy of a slot before writing: Backups\<game>\saveNNN_<date>_<time> next to the program (as in the other editors)
 	///
-	/// Копия слота перед записью: <папка сохранений>\..\LiberlSaveEditor_backup\saveNNN_<время>
-	fn backup_root(&self) -> PathBuf {
-		let d = PathBuf::from(self.dir.trim());
-		d.parent().unwrap_or(&d).join("LiberlSaveEditor_backup")
-	}
-
-	fn backup(dir: &Path) -> Result<PathBuf, String> {
-		let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+	/// Копия слота перед записью: Backups\<игра>\saveNNN_<дата>_<время> рядом с программой (как у остальных редакторов)
+	fn backup(game: Option<Sky>, dir: &Path) -> Result<PathBuf, String> {
 		let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-		let root = dir.parent().and_then(|p| p.parent()).unwrap_or(dir).join("LiberlSaveEditor_backup");
-		let dst = unique_path(root.join(format!("{name}_{secs}")));
+		let dst = kiseki_tool::backup::path(&exe_dir().join("Backups"), game_title(game), &name, "");
 		std::fs::create_dir_all(&dst).map_err(|e| format!("{}: {e}", dst.display()))?;
 		for e in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
 			if e.path().is_file() {
@@ -802,7 +838,7 @@ impl App {
 			None => src.clone(),
 		};
 		if target.exists() {
-			if let Err(e) = Self::backup(&target) {
+			if let Err(e) = Self::backup(self.game, &target) {
 				self.status = (format!("✖ Slot backup failed — nothing written: {e}"), true);
 				return;
 			}
@@ -840,9 +876,9 @@ impl App {
 					self.open_slot(k);
 				}
 				self.status = if lost.is_empty() {
-					(format!("Saved: {} ({name}). The previous version is in LiberlSaveEditor_backup.", slot_label(self.game, num)), false)
+					(format!("Saved: {} ({name}). The previous version is in «Backups».", slot_label(self.game, num)), false)
 				} else {
-					(format!("⚠ Saved: {} ({name}), but the slot picture/description were not copied: {}. The previous version is in LiberlSaveEditor_backup.", slot_label(self.game, num), lost.join(", ")), true)
+					(format!("⚠ Saved: {} ({name}), but the slot picture/description were not copied: {}. The previous version is in «Backups».", slot_label(self.game, num), lost.join(", ")), true)
 				};
 				self.scan_sig = 0;
 			}
@@ -926,7 +962,7 @@ impl App {
 	fn windows(&mut self, ctx: &egui::Context) {
 		let p = self.pal;
 		if self.about {
-			let backups = if self.game.is_some() { Some(self.backup_root()) } else { None };
+			let backups = Some(exe_dir().join("Backups"));
 			let mut open = true;
 			egui::Window::new("About").open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
 				ui.label(egui::RichText::new(title()).font(f_semi(16.0)).color(p.text));
@@ -958,6 +994,10 @@ impl App {
 					self.show_service = svc;
 					self.settings.set("show_service", if svc { "1" } else { "0" });
 				}
+				ui.add_space(4.0);
+				if hidden_check(ui, &p, &mut self.show_hidden) {
+					self.settings.set("show_hidden", if self.show_hidden { "1" } else { "0" });
+				}
 				ui.add_space(6.0);
 				ui.label(egui::RichText::new("Unofficial fan tool. Keep backups of your saves.").font(f_body(12.0)).color(p.muted));
 			});
@@ -973,22 +1013,22 @@ impl App {
 				ui.set_max_width(560.0);
 				for t in [
 					"Save slots are on the left (numbered as in the game): search by number, Up / Down arrows — next slot. «Browse…» — the save folder or a file; you can also drop a user.dat (1st) or savedata (2nd) file onto the window.",
-					"«General» — mira, medals (2nd), difficulty, Total BP and bracer rank, sepith, combat records, play time.",
+					"«General» — the bracer notebook: branch and rank, requests, battles, Total BP, save details (mira, medals in 2nd, difficulty, time), sepith; on the right, 1st shows the bracer history up to the slot's chapter, 2nd — the guild protocol.",
 					"«Party» — drag a card onto another one, or click two cards, to swap them; click a card and then an empty «+» slot to move it. Into «Can be added» — remove from the party.",
 					"«Items» — the amount of any item; untick «In inventory» to add a new one. Click a name for its description, a section title to fold it.",
 					"«Enemies» — the tick logs an enemy or removes it; log achievements follow. «New Game+» — enemy levels +50 (1st) or +75 (2nd); «Difficulty» only changes the numbers on the card.",
 					"«Fishing» (Sky 2nd) — the fishing book: a tick — caught once, rank A; numbers can be set by hand; Fish Caught — totals and rods. Achievements follow.",
 					"«Achievements» — click the box: complete / uncheck; right-click a completed one — reward claimed. Click a section title to fold it.",
-					"«Save to new slot» — pick the number; a used slot gets overwritten. The previous save is always copied to LiberlSaveEditor_backup next to the save folder first.",
+					"«Save to new slot» — pick the number; a used slot gets overwritten. The previous save is always copied to the «Backups» folder next to the program first.",
 					"Ctrl+S — save to this slot, Ctrl + mouse wheel — zoom. Middle-click in a list — scroll by moving the mouse (click again or Esc to stop).",
 					"Numbers: drag left/right, or click and type. «?» next to a rank — thresholds and rewards.",
-					"Internal game items (◆) are hidden — you can show them in «About».",
+					"Internal game items and some characters (◆) are hidden — you can show them in «About».",
 				] {
 					ui.label(egui::RichText::new(format!("•  {t}")).font(f_body(13.0)).color(p.text));
 					ui.add_space(3.0);
 				}
 				ui.add_space(6.0);
-				if primary_button_icon(ui, &p, "Got it", Some("check"), Vec2::new(120.0, 30.0), 8, f_semi(14.0), true).clicked() {
+				if primary_button_icon(ui, &p, "Got it", Some("check"), Vec2::new(120.0, 30.0), 5, f_semi(14.0), true).clicked() {
 					close = true;
 				}
 			});
@@ -1078,7 +1118,15 @@ impl App {
 
 	fn ask_save_here(&mut self) {
 		let num = self.cur.and_then(|i| self.slots.get(i)).map_or(String::new(), |s| slot_label(self.game, s.num));
-		self.dialog = Dialog::Ask(format!("Write changes: {num}?\n\nThe previous version is first copied to LiberlSaveEditor_backup."), Act::SaveHere);
+		self.dialog = Dialog::Ask(format!("Write changes: {num}?\n\nThe previous version is first copied to the «Backups» folder next to the program."), Act::SaveHere);
+	}
+
+	/// Window tabs: number and caption; Fishing (5) stands before Achievements and only in the game that has fishing.
+	///
+	/// Вкладки окна: номер и подпись; «Рыбалка» (5) — перед «Достижениями» и только у игры с рыбалкой.
+	fn tabs(&self) -> Vec<(usize, &'static str)> {
+		let all = [(0, "General"), (1, "Party"), (2, "Items"), (3, "Enemies"), (5, "Fishing"), (4, "Achievements")];
+		all.into_iter().filter(|t| t.0 != 5 || self.has_fishing()).collect()
 	}
 
 	fn editor(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1086,17 +1134,17 @@ impl App {
 		let full = ui.max_rect();
 		let x0 = full.min.x + 20.0;
 		let w = full.width() - 40.0;
-		let mut y = full.min.y + 16.0;
+		let mut y = full.min.y + 15.0;
 		let g = self.game.unwrap_or(Sky::First);
 		let card = if g == Sky::First { 0 } else { 1 };
 		ui.painter().galley(Pos2::new(x0, y), ui.fonts(|f| f.layout_job(caps_job(&format!("{} · {}", "Save folder", cards()[card].title), p.muted))), p.muted);
 		{
-			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x0, y + 21.0), Vec2::new(w, 36.0))));
+			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x0, y + 20.0), Vec2::new(w, 35.0))));
 			let hint = format!("C:\\Users\\…\\Saved Games\\Falcom\\{}\\savedata", cards()[card].falcom);
-			let (ch, cl, _) = path_field(&mut r, &p, "dir", &mut self.dir, 36.0, &hint, "Browse…", false, true);
-			let br = Rect::from_min_size(Pos2::new(x0 + w - 360.0, y - 4.0), Vec2::new(360.0, 22.0));
+			let (ch, cl, _) = path_field(&mut r, &p, "dir", &mut self.dir, 35.0, &hint, "Browse…", false, true);
+			let br = Rect::from_min_size(Pos2::new(x0 + w - 360.0, y - 8.0), Vec2::new(360.0, 21.0));
 			let mut b = ui.new_child(egui::UiBuilder::new().max_rect(br).layout(egui::Layout::right_to_left(egui::Align::Center)));
-			if small_button(&mut b, &p, "Select game", Some("switch"), 22.0, true, p.text).on_hover_text("Back to game selection").clicked() {
+			if small_button(&mut b, &p, "Select game", Some("switch"), 21.0, true, p.text).on_hover_text("Back to game selection").clicked() {
 				if self.changed() {
 					self.dialog = Dialog::Ask("There are unsaved changes. Go to game selection without saving?".into(), Act::PickGame);
 				} else {
@@ -1129,24 +1177,27 @@ impl App {
 				self.save_settings();
 			}
 		}
-		y += 21.0 + 36.0 + 8.0;
-		{
-			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 28.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
-			r.spacing_mut().item_spacing.x = 8.0;
+		y += 20.0 + 35.0 + 8.0;
+		let buttons = {
+			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 30.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
+			r.spacing_mut().item_spacing.x = 10.0;
 			self.top_buttons(&mut r, ctx, 26.0);
 			if small_button(&mut r, &p, "Tips", Some("help"), 26.0, true, p.text).clicked() {
 				self.tips = true;
 			}
-		}
-		y += 36.0;
-		let bottom = full.max.y - 56.0;
+			r.min_rect().min.x
+		};
+		let tabs = self.tabs();
+		let labels: Vec<&str> = tabs.iter().map(|t| t.1).collect();
+		y += if tabs_fit(ui, &labels, x0 + 300.0 + 15.0, buttons) { 7.0 } else { 37.0 };
+		let bottom = full.max.y - 57.0;
 		let lw = 300.0;
 		let list = Rect::from_min_max(Pos2::new(x0, y), Pos2::new(x0 + lw, bottom));
-		ui.painter().rect(list, 10, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+		ui.painter().rect(list, 5, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 		let mut pick = None;
 		{
-			const ROW: f32 = 82.0;
-			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(6.0)));
+			const ROW: f32 = 80.0;
+			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(5.0)));
 			let total = self.slots.len();
 			let found = self.vis_slots().len();
 			if slot_search(&mut c, &p, "slot_q", &mut self.slot_q, found, total) {
@@ -1171,18 +1222,18 @@ impl App {
 					let s = &self.slots[i];
 					let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
 					if self.cur == Some(i) {
-						ui.painter().rect_filled(r, 7, p.sel);
+						ui.painter().rect_filled(r, 5, p.sel);
 					} else if resp.hovered() {
-						ui.painter().rect_filled(r, 7, p.div2.gamma_multiply(0.6));
+						ui.painter().rect_filled(r, 5, p.div2.gamma_multiply(0.6));
 					}
-					ui.painter().rect_stroke(r, 7, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+					ui.painter().rect_stroke(r, 5, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 					ui.painter().text(Pos2::new(r.min.x + 10.0, r.min.y + 13.0), Align2::LEFT_CENTER, slot_label(self.game, s.num), f_mono(12.0), p.muted);
-					ui.painter().text(Pos2::new(r.max.x - 10.0, r.min.y + 11.0), Align2::RIGHT_CENTER, format!("save{:03}", s.num), f_body(11.5), p.muted);
+					ui.painter().text(Pos2::new(r.max.x - 10.0, r.min.y + 10.0), Align2::RIGHT_CENTER, format!("save{:03}", s.num), f_body(10.0), p.muted);
 					let tw = r.width() - 20.0;
-					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 24.0), Vec2::new(tw, 18.0)), &s.title, f_semi(13.5), p.text, Align2::LEFT_CENTER);
-					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 43.0), Vec2::new(tw, 17.0)), &s.sub, f_body(12.5), p.text, Align2::LEFT_CENTER);
+					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 19.0), Vec2::new(tw, 20.0)), &s.title, f_semi(14.0), p.text, Align2::LEFT_CENTER);
+					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 40.0), Vec2::new(tw, 17.0)), &s.sub, f_body(12.5), p.text, Align2::LEFT_CENTER);
 					let pt = if s.time.is_empty() { String::new() } else { format!("Play time {}", s.time) };
-					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 62.0), Vec2::new(tw, 16.0)), &pt, f_body(11.5), p.muted, Align2::LEFT_CENTER);
+					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 60.0), Vec2::new(tw, 16.0)), &pt, f_body(11.5), p.muted, Align2::LEFT_CENTER);
 					if resp.clicked() {
 						pick = Some(i);
 					}
@@ -1197,24 +1248,19 @@ impl App {
 		if let Some(i) = pick {
 			self.ask_open(i);
 		}
-		let right = Rect::from_min_max(Pos2::new(x0 + lw + 16.0, y), Pos2::new(x0 + w, bottom));
+		let right = Rect::from_min_max(Pos2::new(x0 + lw + 15.0, y), Pos2::new(x0 + w, bottom));
 		if self.loaded.is_none() {
-			ui.painter().rect(right, 10, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+			let right = Rect::from_min_max(Pos2::new(right.min.x, right.min.y + 48.0), right.max);
+			ui.painter().rect(right, 5, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 			ui.painter().text(right.center(), Align2::CENTER_CENTER, "Select a slot on the left", f_body(14.0), p.muted);
 		} else {
-			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(right.min, Vec2::new(right.width(), 36.0))));
-			let mut tabs = vec![(0, "General"), (1, "Party"), (2, "Items"), (3, "Enemies")];
-			if self.has_fishing() {
-				tabs.push((5, "Fishing"));
-			}
-			tabs.push((4, "Achievements"));
+			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(right.min, Vec2::new(right.width(), 38.0))));
 			let mut k = tabs.iter().position(|t| t.0 == self.tab).unwrap_or(0);
-			let names: Vec<&str> = tabs.iter().map(|t| t.1).collect();
-			segmented(&mut r, &p, "tab", &names, &mut k, None, 36.0, 9, f_body(14.0), &[]);
+			segmented(&mut r, &p, "tab", &labels, &mut k, None, 38.0, 5, f_body(15.0), &[]);
 			self.tab = tabs[k].0;
 			let body = Rect::from_min_max(Pos2::new(right.min.x, right.min.y + 48.0), right.max);
-			ui.painter().rect(body, 10, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
-			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(body.shrink2(Vec2::new(16.0, 12.0))));
+			ui.painter().rect(body, 5, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(body.shrink2(Vec2::new(16.0, 10.0))));
 			match self.tab {
 				0 => self.general(&mut c, ctx),
 				1 => self.party(&mut c, ctx),
@@ -1224,193 +1270,23 @@ impl App {
 				_ => self.achievements(&mut c, ctx),
 			}
 		}
-		let br = Rect::from_min_max(Pos2::new(x0, bottom + 12.0), Pos2::new(x0 + w, full.max.y - 10.0));
+		let br = Rect::from_min_max(Pos2::new(x0, bottom + 10.0), Pos2::new(x0 + w, full.max.y - 10.0));
 		let mut r = ui.new_child(egui::UiBuilder::new().max_rect(br).layout(egui::Layout::right_to_left(egui::Align::Center)));
 		r.spacing_mut().item_spacing.x = 10.0;
 		let can = self.changed();
-		if small_button(&mut r, &p, "Save to new slot", Some("file-plus"), 34.0, self.loaded.is_some(), p.text).on_hover_text("Writes the edited save to another slot (you choose the number); the open one stays as it was").clicked() {
+		if small_button(&mut r, &p, "Save to new slot", Some("file-plus"), 35.0, self.loaded.is_some(), p.text).on_hover_text("Writes the edited save to another slot (you choose the number); the open one stays as it was").clicked() {
 			self.ask_slot();
 		}
-		if primary_button_icon(&mut r, &p, "Save to this slot", Some("save"), Vec2::new(220.0, 34.0), 9, f_semi(15.0), can).clicked() {
+		if primary_button_icon(&mut r, &p, "Save to this slot", Some("save"), Vec2::new(220.0, 35.0), 5, f_semi(15.0), can).clicked() {
 			self.ask_save_here();
 		}
-		if can && small_button(&mut r, &p, "Discard changes", Some("undo"), 34.0, true, p.muted).clicked()
+		if can && small_button(&mut r, &p, "Discard changes", Some("undo"), 35.0, true, p.muted).clicked()
 			&& let Some(l) = self.loaded.as_mut()
 		{
 			l.data = self.orig.clone();
 		}
 		let sw = r.available_width();
-		paint_text_clipped(&r, Rect::from_min_size(Pos2::new(br.min.x, br.center().y - 9.0), Vec2::new(sw - 10.0, 18.0)), &self.status.0, f_body(12.5), if self.status.1 { p.warn } else { p.muted }, Align2::LEFT_CENTER);
-	}
-
-	fn general(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-		let p = self.pal;
-		let atlas = self.atlas(ctx);
-		let (title, place) = self.cur.and_then(|i| self.slots.get(i)).map(|s| (s.title.clone(), s.sub.clone())).unwrap_or_default();
-		let g = self.profile();
-		let cell = |c: u32| atlas.as_ref().filter(|_| c != 0).map(|t| (t.id(), atlas_uv(t, c)));
-		let rank_rows: Vec<RankRow> = g.ranks.iter().map(|&(r, t, rew)| RankRow { name: r.into(), pts: t, rewards: rew.iter().filter(|&&i| i > 0).map(|i| self.item_of.get(i).map_or((None, format!("#{i}")), |&k| (cell(self.items[k].icon), self.items[k].name.clone()))).collect() }).collect();
-		let Some(d) = self.loaded.as_mut().map(|l| &mut l.data) else { return };
-		const LW: f32 = 118.0;
-		const RW: f32 = 196.0;
-		const FW: f32 = 96.0;
-		const GAP: f32 = 10.0;
-		const LEFT_W: f32 = 2.0 * (LW + GAP + FW) + GAP;
-		const RIGHT_W: f32 = RW + GAP + FW + 220.0;
-		const COL_GAP: f32 = 48.0;
-		let head = |ui: &mut egui::Ui, t: &str| {
-			ui.add_space(14.0);
-			ui.label(egui::RichText::new(t).font(f_semi(15.5)).color(p.text));
-			ui.add_space(4.0);
-		};
-		let label = |ui: &mut egui::Ui, w: f32, t: &str| {
-			ui.allocate_ui_with_layout(Vec2::new(w, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-				ui.set_min_width(w);
-				ui.label(egui::RichText::new(t).font(f_num(13.0)).color(p.muted));
-			});
-		};
-		let num = |ui: &mut egui::Ui, v: &mut u32, max: u32, _speed: f64| ui.add_sized([FW, 26.0], egui::DragValue::new(v).clamp_existing_to_range(false).range(0..=max).speed(drag_speed(max as f64))).changed();
-		let wide = ui.available_width() >= LEFT_W + COL_GAP + RIGHT_W;
-		let row_layout = if wide { egui::Layout::left_to_right(egui::Align::Min) } else { egui::Layout::top_down(egui::Align::Min) };
-		egui::ScrollArea::vertical().id_salt("general").auto_shrink([false, false]).show(ui, |ui| {
-			ui.spacing_mut().item_spacing = Vec2::new(GAP, 6.0);
-			ui.add_space(4.0);
-			ui.add(egui::Label::new(egui::RichText::new(if title.is_empty() { "—" } else { title.as_str() }).font(f_semi(26.0)).color(p.text)).wrap());
-			if !place.is_empty() {
-				ui.label(egui::RichText::new(&place).font(f_semi(14.0)).color(p.muted));
-			}
-			ui.horizontal_top(|ui| {
-				ui.vertical(|ui| {
-					ui.set_width(LW + GAP + FW);
-					head(ui, "Currency");
-					ui.horizontal(|ui| {
-						label(ui, LW, "Mira");
-						let mut mira = ls::u32_at(d, g.mira());
-						if num(ui, &mut mira, 99_999_999, 100.0) {
-							ls::set_u32(d, g.mira(), mira);
-						}
-					});
-					if let Some(o) = g.medals() {
-						ui.horizontal(|ui| {
-							label(ui, LW, "Medals");
-							let mut m = ls::u32_at(d, o);
-							if num(ui, &mut m, 99_999_999, 10.0) {
-								ls::set_u32(d, o, m);
-							}
-						});
-					}
-				});
-				ui.vertical(|ui| {
-					head(ui, "Difficulty");
-					let mut v = ls::var(d, g.difficulty);
-					let v0 = v;
-					ui.horizontal(|ui| {
-						label(ui, LW, "Difficulty");
-						let cur = g.difficulties.get(v as usize).map_or_else(|| format!("? ({v})"), |x| x.to_string());
-						egui::ComboBox::from_id_salt("diff").width(FW).selected_text(cur).show_ui(ui, |ui| {
-							for (k, t) in g.difficulties.iter().enumerate() {
-								ui.selectable_value(&mut v, k as u32, *t);
-							}
-						});
-					});
-					if v != v0 {
-						ls::set_var(d, g.difficulty, v);
-					}
-				});
-			});
-			ui.with_layout(row_layout, |ui| {
-				ui.vertical(|ui| {
-					ui.set_width(LEFT_W);
-					head(ui, "Bracer Notebook");
-					let bp = ls::total_bp(g, d);
-					let cur = g.ranks.iter().rposition(|&(_, t, _)| bp >= t);
-					ui.horizontal(|ui| {
-						label(ui, LW, "Total BP");
-						let mut v = bp;
-						let tip = "The game sums BP of completed quests; with none completed there is nothing to change.";
-						ui.add_enabled_ui(ls::any_quest_done(g, d), |ui| {
-							if num(ui, &mut v, g.ranks.last().map_or(99_999, |r| r.1).max(bp), 1.0) {
-								ls::set_total_bp(g, d, v);
-							}
-						}).response.on_disabled_hover_text(tip);
-						help_icon(ui, &p, |ui| rank_table(ui, &p, "Bracer ranks", "BP", &rank_rows, cur));
-					});
-					ui.horizontal(|ui| {
-						label(ui, LW, "Rank");
-						value_cell(ui, FW, egui::RichText::new(cur.map_or("—", |i| g.ranks[i].0)).font(f_num_semi(14.0)).color(p.text));
-						if let Some(next) = g.ranks.get(cur.map_or(0, |i| i + 1)) {
-							ui.label(egui::RichText::new(format!("{1} more to {0}", next.0, next.1 - bp)).font(f_num(12.5)).color(p.muted));
-						}
-					});
-					ui.horizontal(|ui| {
-						label(ui, LW, "Requests Completed");
-						value_cell(ui, FW, egui::RichText::new(ls::requests_done(g, d).to_string()).font(f_num_semi(14.0)).color(p.text))
-							.on_hover_text("The game counts it from the quests completed in this playthrough. The reward counter is on the Achievements tab.");
-					});
-					head(ui, "Sepith");
-					egui::Grid::new("sepith").num_columns(4).spacing([GAP, 6.0]).show(ui, |ui| {
-						for (k, nm) in SEPITH.iter().enumerate() {
-							ui.allocate_ui_with_layout(Vec2::new(LW, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-								ui.set_min_width(LW);
-								atlas_cell(ui, &atlas, CELL_SEPITH + k as u32, 24.0);
-								ui.label(egui::RichText::new(*nm).font(f_num(13.0)).color(p.muted));
-							});
-							let o = g.sepith() + k * 4;
-							let mut v = ls::u32_at(d, o);
-							if num(ui, &mut v, 99_999, 10.0) {
-								ls::set_u32(d, o, v);
-							}
-							if k % 2 == 1 {
-								ui.end_row();
-							}
-						}
-					});
-				});
-				if wide {
-					ui.add_space(COL_GAP - GAP);
-				}
-				ui.vertical(|ui| {
-					ui.set_width(RIGHT_W);
-					head(ui, "Combat Records");
-					for (nm, o) in [("Battle Victories", g.victories), ("Enemies Defeated", g.enemies)] {
-						ui.horizontal(|ui| {
-							label(ui, RW, nm);
-							let mut v = ls::var(d, o);
-							if num(ui, &mut v, 999_999, 1.0) {
-								ls::set_var(d, o, v);
-							}
-						});
-					}
-				});
-			});
-			ui.with_layout(row_layout, |ui| {
-				ui.vertical(|ui| {
-					ui.set_width(LEFT_W);
-					head(ui, "Play time");
-					let at = g.playtime();
-					let secs = f64::from_le_bytes(d[at..at + 8].try_into().unwrap()).max(0.0);
-					let whole = secs as u64;
-					let frac = secs - whole as f64;
-					let (mut h, mut m, mut s) = ((whole / 3600) as u32, (whole % 3600 / 60) as u32, (whole % 60) as u32);
-					ui.horizontal(|ui| {
-						label(ui, LW, "Playtime");
-						let w3 = [FW; 3];
-						ui.spacing_mut().item_spacing.x = GAP;
-						let mut ch = false;
-						ch |= ui.add_sized([w3[0], 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(drag_speed(9_999 as f64))).changed();
-						ch |= ui.add_sized([w3[1], 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(drag_speed(59 as f64))).changed();
-						ch |= ui.add_sized([w3[2], 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(drag_speed(59 as f64))).changed();
-						if ch {
-							let v = (h as u64 * 3600 + m as u64 * 60 + s as u64) as f64 + frac;
-							d[at..at + 8].copy_from_slice(&v.to_le_bytes());
-						}
-					});
-				});
-			});
-			ui.add_space(10.0);
-			let note = "The game updates the time and difficulty in the slot description on the next save. The rank follows Total BP.";
-			ui.label(egui::RichText::new(note).font(f_body(12.0)).color(p.muted));
-		}).middle_scroll(ui);
+		paint_text_clipped(&r, Rect::from_min_size(Pos2::new(br.min.x, br.center().y - 9.0), Vec2::new(sw - 10.0, 18.0)), &self.status.0, f_body(13.0), if self.status.1 { p.warn } else { p.muted }, Align2::LEFT_CENTER);
 	}
 
 	fn face(&mut self, ctx: &egui::Context, tid: u32) -> Option<egui::TextureHandle> {
@@ -1436,17 +1312,21 @@ impl App {
 	///
 	/// Отряд: в бою (4), запас, можно добавить — перетаскивание или два щелчка меняют карточки местами.
 	fn lineup(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+		if zones_touched() {
+			self.lsel = None;
+			self.save_settings();
+		}
 		let p = self.pal;
 		let g = self.profile();
 		let (list, have) = {
 			let Some(d) = self.loaded.as_ref().map(|l| &l.data) else { return };
 			let list = ls::lineup(g, d);
-			let have: Vec<u32> = g.records.iter().filter(|&&(_, t)| !list.contains(&t) && !ls::is_guest(g, t)).map(|r| r.1).collect();
+			let have: Vec<u32> = g.cast.iter().copied().filter(|t| !list.contains(t) && (self.show_hidden || !g.hidden.contains(t))).collect();
 			(list, have)
 		};
 		let unjoined: Vec<(u32, usize)> = {
 			let Some(d) = self.loaded.as_ref().map(|l| &l.data) else { return };
-			g.records.iter().filter(|&&(r, _)| ls::u32_at(d, ls::rec_at(g, r)) == 0).map(|&(r, t)| (t, r)).collect()
+			ls::all_records(g).filter(|&(r, _)| ls::u32_at(d, ls::rec_at(g, r)) == 0).map(|(r, t)| (t, r)).collect()
 		};
 		let at = |pos: LPos| match pos {
 			LPos::Line(i) => list.get(i).copied(),
@@ -1462,13 +1342,19 @@ impl App {
 		let slot_click = std::cell::Cell::new(None::<u8>);
 		let armed = self.lsel.is_some() || dragging;
 		let mut drag_from: Option<LPos> = None;
-		let zone = |ui: &mut egui::Ui, title: &str, right: &str, add: &mut dyn FnMut(&mut egui::Ui)| -> egui::Response {
-			let r = egui::Frame::new().fill(p.surface).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+		let zone = |ui: &mut egui::Ui, key: &str, title: &str, add: &mut dyn FnMut(&mut egui::Ui)| -> egui::Response {
+			let r = egui::Frame::new().fill(p.surface).corner_radius(5).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
 				ui.set_width(ui.available_width());
-				ui.horizontal(|ui| {
+				let head = ui.horizontal(|ui| {
+					let open = zone_arrow(ui, &p, key);
 					ui.label(egui::RichText::new(title).font(f_semi(13.5)).color(p.text));
-					ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(egui::RichText::new(right).font(f_body(12.0)).color(p.muted)));
+					ui.add_space(ui.available_width().max(0.0));
+					open
 				});
+				zone_click(ui, key, head.response.rect);
+				if !head.inner {
+					return;
+				}
 				ui.add_space(4.0);
 				ui.horizontal_wrapped(|ui| {
 					ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
@@ -1482,10 +1368,10 @@ impl App {
 		const SMALL: CardSize = CardSize { size: Vec2::new(140.0, 100.0), face: 44.0 };
 		let mut card_at = |this: &Self, ui: &mut egui::Ui, pos: LPos, c: u32, big: bool, tag: &str| {
 			let cs = if big { BIG } else { SMALL };
-			let name = who_name(c);
+			let name = who_name(g, c);
 			let selected = this.lsel == Some(pos);
 			let hovered_drop = dragging && ui.rect_contains_pointer(Rect::from_min_size(ui.cursor().min, cs.size));
-			let r = lineup_card(ui, &p, cs, faces.get(&c).and_then(|t| t.as_ref()), &name, tag, selected, hovered_drop);
+			let r = lineup_card(ui, &p, cs, faces.get(&c).and_then(|t| t.as_ref()), &card_name(&name, c, this.show_hidden), tag, selected, hovered_drop);
 			if r.drag_started() || r.dragged() {
 				drag_from = Some(pos);
 			}
@@ -1507,7 +1393,7 @@ impl App {
 				["in party", "reserve", "not in party"][zone as usize]
 			}
 		};
-		let z0 = zone(ui, "In party", "4 slots", &mut |ui| {
+		let z0 = zone(ui, "party", "In party", &mut |ui| {
 			for i in 0..ls::LINEUP_ACTIVE {
 				match list.get(i) {
 					Some(&c) => card_at(self, ui, LPos::Line(i), c, true, tag(c, 0)),
@@ -1528,16 +1414,16 @@ impl App {
 					slot_click.set(Some(zone));
 				}
 		};
-		let reserve = list.len().saturating_sub(ls::LINEUP_ACTIVE);
-		let z1 = zone(ui, "Reserve", &format!("{reserve}"), &mut |ui| {
+		let z1 = zone(ui, "reserve", "Reserve", &mut |ui| {
 			for (i, &c) in list.iter().enumerate().skip(ls::LINEUP_ACTIVE) {
 				card_at(self, ui, LPos::Line(i), c, false, tag(c, 1));
 			}
 			drop_slot(ui, "drag here, or select a card and click here", 1);
 		});
-		let z2 = zone(ui, "Can be added", "main cast", &mut |ui| {
+		let z2 = zone(ui, "avail", "Can be added", &mut |ui| {
 			for (j, &c) in have.iter().enumerate() {
-				card_at(self, ui, LPos::Avail(j), c, false, tag(c, 2));
+				let tg = format!("{}{}", if ls::is_guest(g, c) { "⚠ guest" } else { tag(c, 2) }, if g.hidden.contains(&c) { " ◆" } else { "" });
+				card_at(self, ui, LPos::Avail(j), c, false, &tg);
 			}
 			drop_slot(ui, "remove from party", 2);
 		});
@@ -1570,7 +1456,7 @@ impl App {
 				LPos::Line(i) => tag(c, if i < ls::LINEUP_ACTIVE { 0 } else { 1 }),
 				LPos::Avail(_) => tag(c, 2),
 			};
-			lineup_ghost(ctx, &p, SMALL, pos, faces.get(&c).and_then(|t| t.as_ref()), &who_name(c), sub);
+			lineup_ghost(ctx, &p, SMALL, pos, faces.get(&c).and_then(|t| t.as_ref()), &card_name(&who_name(g, c), c, self.show_hidden), sub);
 		}
 		let Some((a, b)) = act else { return };
 		let mut new = list.clone();
@@ -1591,11 +1477,13 @@ impl App {
 			&& let Some(l) = self.loaded.as_mut()
 		{
 			ls::set_lineup(g, &mut l.data, &new);
+			if let Some(&t) = new.iter().find(|&&t| !list.contains(&t) && ls::is_guest(g, t)) {
+				self.status = (format!("⚠ {} is a guest: with a guest in the party the game crashes when opening the menu — test on a new slot", who_name(g, t)), true);
+			}
 			let lv = ls::u32_at(&l.data, ls::rec_at(g, 0)).max(1);
-			for &(t, r) in unjoined.iter().filter(|(t, _)| new.contains(t) && !list.contains(t)) {
-				ls::set_u32(&mut l.data, ls::rec_at(g, r), lv);
-				ls::fill_unjoined(g, &mut l.data, r);
-				self.status = (format!("{} hasn't joined yet: set to level {lv}, same as Estelle, HP and stats 200; no weapon or crafts — check in game on a new slot", who_name(t)), false);
+			for &(t, _) in unjoined.iter().filter(|(t, _)| new.contains(t) && !list.contains(t)) {
+				ls::join(g, &mut l.data, t, lv);
+				self.status = (format!("{} hasn't joined yet: set to level {lv}, same as Estelle, with the EXP and stats of that level; no weapon or crafts — check in game on a new slot", who_name(g, t)), false);
 			}
 		}
 	}
@@ -1646,7 +1534,7 @@ impl App {
 				ui.horizontal(|ui| {
 					for pack in row {
 						let (rect, _) = ui.allocate_exact_size(Vec2::new(cell_w - 8.0, 30.0), Sense::hover());
-						ui.painter().rect_filled(rect, 6, if p.dark { p.surface } else { Color32::from_black_alpha(14) });
+						ui.painter().rect_filled(rect, 5, if p.dark { p.surface } else { Color32::from_black_alpha(14) });
 						{
 							let ir = Rect::from_min_size(Pos2::new(rect.min.x + 6.0, rect.center().y - 12.0), Vec2::splat(24.0));
 							if let Some(t) = &atlas {
@@ -1660,6 +1548,7 @@ impl App {
 							let mut n = u32::from(ls::dlc_received(g, d, pack.id, &pack.items));
 							let mut fc = ui.new_child(egui::UiBuilder::new().max_rect(field));
 							{
+								fc.style_mut().visuals.selection.stroke = Stroke::NONE;
 								let v = &mut fc.style_mut().visuals.widgets;
 								for w in [&mut v.inactive, &mut v.hovered, &mut v.active, &mut v.open] {
 									w.bg_stroke = Stroke::NONE;
@@ -1671,7 +1560,7 @@ impl App {
 								ls::set_dlc(g, d, pack.id, &pack.items, n == 1);
 							}
 							ui.painter().line_segment([Pos2::new(field.min.x, rect.min.y), Pos2::new(field.min.x, rect.max.y)], Stroke::new(1.0_f32, p.div));
-							ui.painter().rect_stroke(rect, 6, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+							ui.painter().rect_stroke(rect, 5, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 						}
 					}
 				});
@@ -1782,7 +1671,7 @@ impl App {
 		let mut new_sel = None;
 		ui.horizontal_top(|ui| {
 			ui.allocate_ui_with_layout(Vec2::new(lw, h), egui::Layout::top_down(egui::Align::Min), |ui| {
-				egui::Frame::new().fill(p.surface).corner_radius(8).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+				egui::Frame::new().fill(p.surface).corner_radius(5).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
 					ui.set_min_size(Vec2::new(lw - 16.0, h - 16.0));
 					egui::ScrollArea::vertical().id_salt("mlist").auto_shrink([false, false]).show(ui, |ui| {
 						ui.spacing_mut().item_spacing.y = 4.0;
@@ -1882,7 +1771,7 @@ impl App {
 		let o = rect.min;
 		let at = |x: f32, y: f32| Pos2::new(o.x + x * s, o.y + y * s);
 		let pt = ui.painter_at(rect);
-		pt.rect_filled(rect, 8, p.surface);
+		self.enemy_sheet(ui, &pt, rect);
 		let text = |x: f32, y: f32, a: Align2, t: &str, size: f32, col: Color32, bold: bool| {
 			let z = (size * s).max(11.0);
 			pt.text(at(x, y), a, t, if bold { f_semi(z) } else { f_body(z) }, col);
@@ -1902,7 +1791,7 @@ impl App {
 		let hide = !on && m.logs;
 		let q = |v: String| if hide { "?".to_string() } else { v };
 		text(895.0, 38.0, Align2::RIGHT_CENTER, &q(lv.to_string()), 40.0, p.text, true);
-		hline(35.0, 900.0, 70.0);
+		page_rule(ui, (page_start(rect.min.x, rect.max.x), at(900.0, 0.0).x), at(0.0, 70.0).y, Stroke::new(1.0_f32, p.div));
 		let num = |f: fn(&ls::EnemyNums) -> u32| q(nums.as_ref().map_or("—".to_string(), |n| f(n).to_string()));
 		for (lab, lx, vx, v) in [("HP :", 75.0, 300.0, num(|n| n.hp)), ("STUN :", 378.0, 620.0, num(|n| n.stun)), ("EXP :", 686.0, 890.0, num(|n| n.exp))] {
 			text(lx, 98.0, Align2::LEFT_CENTER, lab, 26.0, p.muted, false);
@@ -2000,9 +1889,15 @@ impl App {
 			text(64.0, 815.0, Align2::LEFT_CENTER, "the game does not log it", 20.0, p.muted, false);
 		}
 		text(964.0, 25.0, Align2::LEFT_CENTER, "Notes", 22.0, p.muted, false);
-		hline(960.0, 1350.0, 38.0);
+		let notes_right = rect.max.x - 15.0;
+		pt.line_segment([at(960.0, 38.0), Pos2::new(notes_right, at(960.0, 38.0).y)], Stroke::new(1.0_f32, p.div));
 		if !m.notes.is_empty() {
-			let g = ui.painter().layout(m.notes.clone(), f_body(24.0 * s), p.text, 375.0 * s);
+			let g = ui.painter().layout(m.notes.clone(), f_body(24.0 * s), p.text, (notes_right - at(970.0, 46.0).x).max(1.0));
+			let step = g.rows.first().map_or(32.0 * s, |r| r.rect.height());
+			for k in 1..=g.rows.len().max(4) {
+				let y = (at(0.0, 46.0).y + step * k as f32).round() + 0.5;
+				pt.line_segment([Pos2::new(at(960.0, 0.0).x, y), Pos2::new(notes_right, y)], Stroke::new(1.0_f32, p.div));
+			}
 			pt.galley(at(970.0, 46.0), g, p.text);
 		}
 		let place = Rect::from_min_max(at(560.0, 272.0), at(1350.0, 842.0));
@@ -2013,8 +1908,15 @@ impl App {
 				let k = (area.width() / sz.x).min(area.height() / sz.y);
 				let r = Rect::from_center_size(area.center(), sz * k);
 				let rad = (18.0 * s) as u8;
-				egui::Image::new(tex).corner_radius(rad).paint_at(ui, r);
-				ui.painter().rect_stroke(r, rad, Stroke::new(5.0_f32, p.div), StrokeKind::Outside);
+				if p.dark {
+					egui::Image::new(tex).paint_at(ui, r);
+				} else {
+					if let Some(bg) = self.model_bg(ui.ctx()) {
+						egui::Image::new(&bg).corner_radius(rad).paint_at(ui, r);
+					}
+					egui::Image::new(tex).corner_radius(rad).paint_at(ui, r);
+					ui.painter().rect_stroke(r, rad, Stroke::new(5.0_f32, p.div), StrokeKind::Outside);
+				}
 			}
 			None => {
 				let rr = area.shrink(1.0);
@@ -2151,7 +2053,7 @@ impl App {
 		let atlas = self.atlas(ctx);
 		let labels: Vec<&str> = ITEM_TABS.iter().map(|t| t.1).chain(["DLC"]).collect();
 		let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(ui.max_rect().min, Vec2::new(ui.max_rect().width(), 32.0))));
-		segmented(&mut r, &p, "itab", &labels, &mut self.item_tab, None, 32.0, 8, f_body(12.0), &[]);
+		segmented(&mut r, &p, "itab", &labels, &mut self.item_tab, None, 32.0, 5, f_body(12.0), &[]);
 		ui.add_space(42.0);
 		ui.horizontal(|ui| {
 			search_box(ui, &p, "item_search", &mut self.search, "Search by name", 260.0, 28.0, p.surface);
@@ -2201,20 +2103,12 @@ impl App {
 				None => groups.push((key, title, icon, vec![it])),
 			}
 		}
-		let mut set_all = None;
-		ui.horizontal(|ui| {
-			ui.label(egui::RichText::new("Set value:").font(f_body(13.0)).color(p.muted));
-			let vals: &[u32] = if max == 1 { &[0, 1] } else { &[0, 1, 99] };
-			for &n in vals {
-				if small_button(ui, &p, &format!("All “{n}”"), None, 26.0, !groups.is_empty(), p.text).clicked() {
-					set_all = Some(n);
-				}
-			}
-		});
+		let set_all = set_all_buttons(ui, &p, if max == 1 { &[0, 1] } else { &[0, 1, ALL_MAX] }, !groups.is_empty());
 		if let Some(n) = set_all {
 			for gr in &groups {
 				for it in &gr.3 {
-					ls::set_item_count(g, d, it.id, n.min(max));
+					let v = set_all_value(n, max, ls::item_count(g, d, it.id));
+					ls::set_item_count(g, d, it.id, v);
 				}
 			}
 		}
@@ -2224,11 +2118,12 @@ impl App {
 		let item = |ui: &mut egui::Ui, d: &mut Vec<u8>, it: &Item| {
 			let (rect, _) = ui.allocate_exact_size(Vec2::new(cell_w - 8.0, 30.0), Sense::hover());
 			let fill = if p.dark { p.surface } else { Color32::from_black_alpha(14) };
-			ui.painter().rect_filled(rect, 6, fill);
+			ui.painter().rect_filled(rect, 5, fill);
 			let field = Rect::from_min_max(Pos2::new(rect.max.x - 46.0, rect.min.y), rect.max).shrink(1.0);
 			let mut n = ls::item_count(g, d, it.id);
 			let mut fc = ui.new_child(egui::UiBuilder::new().max_rect(field));
 			{
+				fc.style_mut().visuals.selection.stroke = Stroke::NONE;
 				let v = &mut fc.style_mut().visuals.widgets;
 				for w in [&mut v.inactive, &mut v.hovered, &mut v.active, &mut v.open] {
 					w.bg_stroke = Stroke::NONE;
@@ -2240,7 +2135,7 @@ impl App {
 				ls::set_item_count(g, d, it.id, n);
 			}
 			ui.painter().line_segment([Pos2::new(field.min.x, rect.min.y), Pos2::new(field.min.x, rect.max.y)], Stroke::new(1.0_f32, p.div));
-			ui.painter().rect_stroke(rect, 6, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+			ui.painter().rect_stroke(rect, 5, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 			let inner = rect.shrink2(Vec2::new(6.0, 0.0));
 			let icon_r = Rect::from_min_size(Pos2::new(inner.min.x, inner.center().y - 12.0), Vec2::splat(24.0));
 			if let Some(t) = &atlas
@@ -2319,7 +2214,7 @@ impl eframe::App for App {
 		});
 		self.windows(ctx);
 		if let Some(s) = self.slot_pick.as_mut()
-			&& let Some(r) = slot_pick_window(ctx, &p, s, "The previous save is first copied to LiberlSaveEditor_backup.")
+			&& let Some(r) = slot_pick_window(ctx, &p, s, "The previous save is first copied to the «Backups» folder next to the program.")
 		{
 			self.slot_pick = None;
 			if let Some(n) = r {
@@ -2342,8 +2237,371 @@ impl eframe::App for App {
 	}
 }
 
+fn cli_slug(s: &str) -> String {
+	let mut o = String::new();
+	for c in s.to_lowercase().chars() {
+		if c.is_alphanumeric() {
+			o.push(c);
+		} else if !o.ends_with('_') {
+			o.push('_');
+		}
+	}
+	o.trim_matches('_').to_string()
+}
+
+fn cli_title(t: &str) -> Option<Sky> {
+	match t.to_lowercase().replace(['-', ' ', '_'], "").as_str() {
+		"sky1" | "sky1st" | "1st" | "first" | "sky" => Some(Sky::First),
+		"sky2" | "sky2nd" | "2nd" | "second" => Some(Sky::Second),
+		_ => None,
+	}
+}
+
+/// The game's title: the folder of its backup copies in "Backups".
+///
+/// Название игры — папка резервных копий в «Backups».
+fn game_title(g: Option<Sky>) -> &'static str {
+	match g {
+		Some(Sky::First) => "Trails in the Sky 1st Chapter",
+		Some(Sky::Second) => "Trails in the Sky 2nd Chapter",
+		None => "Trails in the Sky",
+	}
+}
+
+/// The game by the slot's file: user.dat: 1st Chapter, savedata: 2nd Chapter.
+///
+/// Игра по файлу слота: user.dat — 1st Chapter, savedata — 2nd Chapter.
+fn cli_game_of(slot: &Path) -> Option<Sky> {
+	[Sky::First, Sky::Second].into_iter().find(|&g| ls::save_file(g, slot).is_file())
+}
+
+/// The window's fields by tab: General (bracer notebook), Party, Items (with DLC), Enemies, Achievements, Fishing (2nd).
+///
+/// Поля окна по вкладкам: General (блокнот брейсера), Party, Items (с DLC), Enemies, Achievements, Fishing (2nd).
+fn cli_fields(game: Sky) -> Vec<save_cli::Field> {
+	use save_cli::{Field, hms, join, list_u32, num, parse_hms, yes, yn};
+	use std::rc::Rc;
+	let g = ls::profile(game);
+	let items = items_of(game);
+	let mons = Rc::new(ls::mons(table(game, "mons")));
+	let achs = Rc::new(ls::achs(table(game, "ach")));
+	let dlcs = dlcs_of(game);
+	let item_name = |id: usize| items.iter().find(|x| x.id == id).map(|x| x.name.clone()).unwrap_or_else(|| format!("#{id}"));
+	let mut v = Vec::new();
+	const GEN: &str = "General";
+	v.push(Field::ro(GEN, "requests", "Requests (completed)", move |d| ls::requests_done(g, d).to_string()));
+	v.push(Field::ro(GEN, "rank", "Rank (by BP)", move |d| { let bp = ls::total_bp(g, d); g.ranks.iter().rposition(|r| bp >= r.1).map_or("-".to_string(), |i| g.ranks[i].0.to_string()) }));
+	v.push(Field::rw(GEN, "bp", "Total BP (the game adds it up from completed quests; can be changed only if there are completed quests)", move |d| ls::total_bp(g, d).to_string(), move |d, s| {
+		if !ls::any_quest_done(g, d) {
+			return Err("no completed quests — the window doesn't let you change BP".into());
+		}
+		let top = g.ranks.last().map_or(99_999, |r| r.1).max(ls::total_bp(g, d));
+		ls::set_total_bp(g, d, num(s, 0, top as u64)? as u32);
+		Ok(())
+	}));
+	for (label, o) in [("Battle Victories", g.victories), ("Enemies Defeated", g.enemies)] {
+		v.push(Field::rw(GEN, cli_slug(label), format!("{label} (0…999999)"), move |d| ls::var(d, o).to_string(), move |d, s| {
+			ls::set_var(d, o, num(s, 0, 999_999)? as u32);
+			Ok(())
+		}));
+	}
+	let mira = g.mira();
+	v.push(Field::rw(GEN, "mira", "Mira (0…99999999)", move |d| ls::u32_at(d, mira).to_string(), move |d, s| {
+		ls::set_u32(d, mira, num(s, 0, 99_999_999)? as u32);
+		Ok(())
+	}));
+	if let Some(o) = g.medals() {
+		v.push(Field::rw(GEN, "medals", "Medals (0…99999999)", move |d| ls::u32_at(d, o).to_string(), move |d, s| {
+			ls::set_u32(d, o, num(s, 0, 99_999_999)? as u32);
+			Ok(())
+		}));
+	}
+	let diffs: Vec<(u32, &'static str)> = g.difficulties.iter().enumerate().map(|(k, t)| (k as u32, *t)).collect();
+	v.push(Field::rw(GEN, "difficulty", format!("Difficulty ({})", g.difficulties.join(", ")), move |d| g.difficulties.get(ls::var(d, g.difficulty) as usize).copied().unwrap_or("?").to_string(), move |d, s| {
+		ls::set_var(d, g.difficulty, save_cli::pick(s, &diffs)?);
+		Ok(())
+	}));
+	let at = g.playtime();
+	v.push(Field::rw(GEN, "ng_plus", "New Game+ (1 / 0); doesn't change the enemies' level", move |d| yn(ls::ng_plus(g, d)), move |d, s| {
+		ls::set_ng_plus(g, d, yes(s)?);
+		Ok(())
+	}));
+	v.push(Field::rw(GEN, "playtime", "Play time, H:MM:SS (up to 9999:59:59)", move |d| hms(f64::from_le_bytes(d[at..at + 8].try_into().unwrap()).max(0.0) as u64), move |d, s| {
+		let old = f64::from_le_bytes(d[at..at + 8].try_into().unwrap()).max(0.0);
+		let v = parse_hms(s, 9_999)? as f64 + (old - old.trunc());
+		d[at..at + 8].copy_from_slice(&v.to_le_bytes());
+		Ok(())
+	}));
+	for (k, nm) in SEPITH.iter().enumerate() {
+		let o = g.sepith() + k * 4;
+		v.push(Field::rw(GEN, if k < 7 { format!("sepith.{}", cli_slug(nm)) } else { "sepith.mass".into() }, format!("{nm} (0…99999)"), move |d| ls::u32_at(d, o).to_string(), move |d, s| {
+			ls::set_u32(d, o, num(s, 0, 99_999)? as u32);
+			Ok(())
+		}));
+	}
+	const PARTY: &str = "Party";
+	let can: Vec<String> = g.cast.iter().map(|&t| format!("{t} {}", who_name(g, t))).collect();
+	v.push(Field::rw(PARTY, "lineup", format!("party in order, comma-separated numbers (the first {} are in battle, {} at most); can be: {}", ls::LINEUP_ACTIVE, ls::LINEUP_MAX, can.join(", ")), move |d| join(&ls::lineup(g, d)), move |d, s| {
+		let ids = list_u32(s)?;
+		let cur = ls::lineup(g, d);
+		if ids.is_empty() || ids.len() > ls::LINEUP_MAX {
+			return Err(format!("from 1 to {} numbers are needed", ls::LINEUP_MAX));
+		}
+		for (k, &t) in ids.iter().enumerate() {
+			if ids[..k].contains(&t) {
+				return Err(format!("{t} is listed twice"));
+			}
+			if !cur.contains(&t) && !g.cast.contains(&t) {
+				return Err(format!("{t} — the window doesn't let you add this character"));
+			}
+		}
+		let unjoined: Vec<u32> = ls::all_records(g).filter(|&(r, t)| ids.contains(&t) && !cur.contains(&t) && ls::u32_at(d, ls::rec_at(g, r)) == 0).map(|r| r.1).collect();
+		ls::set_lineup(g, d, &ids);
+		let lv = ls::u32_at(d, ls::rec_at(g, 0)).max(1);
+		for t in unjoined {
+			ls::join(g, d, t, lv);
+		}
+		Ok(())
+	}));
+	for (r, t) in ls::all_records(g) {
+		v.push(Field::ro(PARTY, format!("char.{t}.level"), format!("{}: LV (0 — hasn't joined yet)", who_name(g, t)), move |d| ls::u32_at(d, ls::rec_at(g, r)).to_string()));
+	}
+	const ITEMS: &str = "Items";
+	let mut tabs: Vec<(String, Vec<(usize, u32)>)> = ITEM_TABS.iter().map(|t| (cli_slug(t.1), Vec::new())).collect();
+	let mut all: Vec<(usize, u32)> = Vec::new();
+	for it in items.iter().filter(|it| !it.service()) {
+		let (id, max) = (it.id, if it.tab == 9 { 1 } else { 99 });
+		if let Some(k) = ITEM_TABS.iter().position(|t| t.0 == it.tab) {
+			tabs[k].1.push((id, max));
+			all.push((id, max));
+		}
+		v.push(Field::rw(ITEMS, format!("item.{id}"), format!("{} (0…{max})", it.name), move |d| ls::item_count(g, d, id).to_string(), move |d, s| {
+			ls::set_item_count(g, d, id, num(s, 0, max as u64)? as u32);
+			Ok(())
+		}));
+	}
+	for (t, ids) in std::iter::once(("all".to_string(), all)).chain(tabs) {
+		let key = if t == "all" { "items.all".to_string() } else { format!("items.{t}.all") };
+		v.push(Field::act(ITEMS, key, format!("“All N” — {} (a number or max — each item's limit)", if t == "all" { "all items".to_string() } else { format!("the {t} tab") }), move |d, s| {
+			let n = all_value(s, 99)?;
+			for &(id, max) in &ids {
+				let v = set_all_value(n, max, ls::item_count(g, d, id));
+				ls::set_item_count(g, d, id, v);
+			}
+			Ok(())
+		}));
+	}
+	for pk in &dlcs {
+		let (id, items, items2) = (pk.id, pk.items.clone(), pk.items.clone());
+		v.push(Field::rw(ITEMS, format!("dlc.{id}"), format!("DLC: {} (1 — received, 0 — not)", pk.name), move |d| yn(ls::dlc_received(g, d, id, &items)), move |d, s| {
+			ls::set_dlc(g, d, id, &items2, yes(s)?);
+			Ok(())
+		}));
+	}
+	const EN: &str = "Enemies";
+	let log = {
+		let (mons, achs) = (mons.clone(), achs.clone());
+		Rc::new(move |d: &mut Vec<u8>, which: &[usize], on: bool| {
+			let ng = ls::ng_plus_guess(g, d, &mons);
+			let before = ls::mons_logged_count(g, d, &mons);
+			for &i in which {
+				ls::set_mon_logged(g, d, &mons[i], on, ng);
+			}
+			ls::sync_mons_achs(g, d, &mons, &achs, before);
+		})
+	};
+	for (i, m) in mons.iter().enumerate() {
+		let (id, f) = (m.id, log.clone());
+		v.push(Field::rw(EN, format!("enemy.{id}"), format!("{} — {} (1 — logged, 0 — not){}", m.name, m.group_name, if m.logs { "" } else { "; the game doesn't count it" }), move |d| yn(ls::mon_logged(g, d, id)), move |d, s| {
+			f(d, &[i], yes(s)?);
+			Ok(())
+		}));
+	}
+	{
+		let (f, list) = (log.clone(), mons.iter().enumerate().filter(|(_, m)| m.logs).map(|(i, _)| i).collect::<Vec<_>>());
+		v.push(Field::act(EN, "enemies.all", "“Log all” = 1 / “Clear all” = 0", move |d, s| {
+			f(d, &list, yes(s)?);
+			Ok(())
+		}));
+	}
+	const ACH: &str = "Achievements";
+	for a in achs.iter() {
+		let (id, kind, goal) = (a.id, a.kind, a.goal);
+		v.push(Field::rw(ACH, format!("ach.{id}"), format!("{} (0 — not completed, 1 — completed, 3 — claimed)", a.name), move |d| ls::ach_state(g, d, id).to_string(), move |d, s| {
+			let st = num(s, 0, 3)? as u8;
+			if st == 2 {
+				return Err("0, 1 or 3 is needed".into());
+			}
+			ls::set_ach_state(g, d, id, st);
+			if st != 0 && let Some(c) = ls::ach_counter(g, d, kind) && c < goal {
+				ls::set_ach_counter(g, d, kind, goal);
+			}
+			Ok(())
+		}));
+	}
+	let mut kinds: Vec<u32> = achs.iter().map(|a| a.kind).collect();
+	kinds.sort_unstable();
+	kinds.dedup();
+	for kind in kinds {
+		let achs = achs.clone();
+		v.push(Field::rw(ACH, format!("counter.{kind}"), "the condition's counter (once it reaches the goal the achievement is completed, as in the window)", move |d| ls::ach_counter(g, d, kind).map_or("—".into(), |c| c.to_string()), move |d, s| {
+			if ls::ach_counter(g, d, kind).is_none() {
+				return Err("this condition has no counter".into());
+			}
+			let c = num(s, 0, 9_999_999)? as u32;
+			ls::set_ach_counter(g, d, kind, c);
+			for a in achs.iter().filter(|a| a.kind == kind && c >= a.goal) {
+				if ls::ach_state(g, d, a.id) == 0 {
+					ls::set_ach_state(g, d, a.id, 1);
+				}
+			}
+			Ok(())
+		}));
+	}
+	if fish::has_fishing(g) {
+		const FISH: &str = "Fishing";
+		let (fishes, rods) = fish::table(table(Sky::Second, "fish"));
+		let fishes = Rc::new(fishes);
+		let edit = {
+			let (fishes, achs) = (fishes.clone(), achs.clone());
+			Rc::new(move |d: &mut Vec<u8>, f: &dyn Fn(&mut Vec<u8>)| {
+				let types = fish::types(d, &fishes);
+				f(d);
+				fish::sync_achs(g, d, &fishes, &achs, types);
+			})
+		};
+		for (i, x) in fishes.iter().enumerate() {
+			let nm = item_name(x.item);
+			let (fi, e) = (fishes.clone(), edit.clone());
+			v.push(Field::rw(FISH, format!("fish.{i}.caught"), format!("{nm} (1 — caught, 0 — not)"), move |d| yn(fish::rec(d, i).caught > 0), move |d, s| {
+				let on = yes(s)?;
+				e(d, &|d| fish::mark(d, i, &fi[i], on));
+				Ok(())
+			}));
+			let (fi, e) = (fishes.clone(), edit.clone());
+			v.push(Field::rw(FISH, format!("fish.{i}.rank_a"), format!("{nm}: rank A (1 — yes, 0 — no)"), move |d| yn(fish::rec(d, i).rank_a), move |d, s| {
+				let on = yes(s)?;
+				e(d, &|d| fish::set_rank_a(d, i, &fi[i], on));
+				Ok(())
+			}));
+			let (fi, e) = (fishes.clone(), edit.clone());
+			v.push(Field::rw(FISH, format!("fish.{i}.record"), format!("{nm}: record ({:.1}…{:.1})", x.min, x.max), move |d| format!("{:.1}", fish::rec(d, i).record), move |d, s| {
+				let r0 = fish::rec(d, i);
+				let r: f32 = s.trim().replace(',', ".").parse().map_err(|_| format!("“{s}” — a number is needed"))?;
+				let n = r0.caught.max(u32::from(r > 0.0));
+				e(d, &|d| fish::set(d, i, &fi[i], n, r));
+				Ok(())
+			}));
+			let (fi, e) = (fishes.clone(), edit.clone());
+			v.push(Field::rw(FISH, format!("fish.{i}.count"), format!("{nm}: times caught (0 — not caught)"), move |d| fish::rec(d, i).caught.to_string(), move |d, s| {
+				let r0 = fish::rec(d, i);
+				let n = num(s, 0, 9_999)? as u32;
+				e(d, &|d| fish::set(d, i, &fi[i], n, r0.record));
+				Ok(())
+			}));
+		}
+		for r in &rods {
+			let (id, e) = (r.item, edit.clone());
+			v.push(Field::rw(FISH, format!("rod.{id}"), format!("rod {} (1 — yes, 0 — no)", item_name(id)), move |d| yn(fish::has_rod(g, d, id)), move |d, s| {
+				let on = yes(s)?;
+				e(d, &|d| fish::set_rod(g, d, id, on));
+				Ok(())
+			}));
+		}
+		let (fi, e, n) = (fishes.clone(), edit.clone(), fishes.len());
+		v.push(Field::act(FISH, "fish.all", "all fish: 1 — catch, 0 — remove", move |d, s| {
+			let on = yes(s)?;
+			e(d, &|d| (0..n).for_each(|i| fish::mark(d, i, &fi[i], on)));
+			Ok(())
+		}));
+	}
+	v
+}
+
+fn cli_editor(args: &[String]) -> Option<i32> {
+	let slot_dir = |p: &Path| if p.is_dir() { p.to_path_buf() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() };
+	let slot_file = |p: &Path| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("user.dat") || n.eq_ignore_ascii_case("savedata"));
+	let game_for = move |p: &Path, title: Option<&str>| -> Result<Sky, String> {
+		if p.is_file() && !slot_file(p) {
+			return Err(format!("{} is not a slot: a saveNNN folder or its user.dat (1st Chapter) / savedata (2nd Chapter) is needed", p.display()));
+		}
+		match title {
+			Some(t) => cli_title(t).ok_or_else(|| format!("--title {t}: sky1 or sky2 is needed")),
+			None => cli_game_of(&slot_dir(p)).ok_or_else(|| "no user.dat (1st Chapter) or savedata (2nd Chapter) in the slot folder".to_string()),
+		}
+	};
+	let open = |path: &Path, title: Option<&str>| -> Result<save_cli::Slot, String> {
+		let game = game_for(path, title)?;
+		let g = ls::profile(game);
+		let l = ls::read(g, &slot_dir(path))?;
+		let (t, sub, time) = ls::slot_info(game, &slot_dir(path)).unwrap_or_default();
+		let head = vec![format!("{t} · {sub} · {time} · party {}", save_cli::join(&ls::lineup(g, &l.data)))];
+		let name = match game {
+			Sky::First => "Trails in the Sky 1st Chapter",
+			Sky::Second => "Trails in the Sky 2nd Chapter",
+		};
+		Ok(save_cli::Slot { game: name.into(), data: l.data, head, fields: cli_fields(game) })
+	};
+	let list = |dir: Option<&Path>, title: Option<&str>| -> Result<Vec<String>, String> {
+		let g = title.map(|t| cli_title(t).ok_or_else(|| format!("--title {t}: sky1 or sky2 is needed"))).transpose()?;
+		let root = match (dir, g) {
+			(Some(d), _) => d.to_path_buf(),
+			(None, Some(g)) => PathBuf::from(default_dir(&cards()[if g == Sky::First { 0 } else { 1 }])),
+			(None, None) => return Err("a save folder or --title sky1 / sky2 is needed".into()),
+		};
+		let mut v: Vec<(u32, String)> = Vec::new();
+		for e in std::fs::read_dir(&root).map_err(|e| format!("{}: {e}", root.display()))?.flatten() {
+			let name = e.file_name().to_string_lossy().to_string();
+			let Some(num) = name.strip_prefix("save").and_then(|n| n.parse::<u32>().ok()) else { continue };
+			let Some(game) = g.or_else(|| cli_game_of(&e.path())) else { continue };
+			if !ls::save_file(game, &e.path()).is_file() {
+				continue;
+			}
+			let (t, sub, time) = ls::slot_info(game, &e.path()).unwrap_or_default();
+			v.push((num, format!("{name}\t{time}\t{t}\t{sub}")));
+		}
+		v.sort();
+		Ok(v.into_iter().map(|x| x.1).collect())
+	};
+	let write = move |from: &Path, to: &Path, d: &[u8], title: Option<&str>| -> Result<String, String> {
+		let game = game_for(from, title)?;
+		let g = ls::profile(game);
+		if !to.is_dir() && to.extension().is_some() && !slot_file(to) {
+			return Err(format!("{} is not a slot: a saveNNN folder or its user.dat / savedata is needed", to.display()));
+		}
+		let (src, target) = (slot_dir(from), if to.is_dir() || to.extension().is_none() && !slot_file(to) { to.to_path_buf() } else { slot_dir(to) });
+		let backup = if target.exists() { App::backup(Some(game), &target).map_err(|e| format!("the backup copy could not be made — nothing was written: {e}"))?.display().to_string() } else { String::new() };
+		std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+		let mut l = ls::read(g, &src)?;
+		l.data = d.to_vec();
+		ls::write(g, &target, &mut l)?;
+		if target != src {
+			let main = ls::save_file(game, &target);
+			for e in std::fs::read_dir(&src).map_err(|e| e.to_string())?.flatten() {
+				let dst = target.join(e.file_name());
+				if e.path().is_file() && dst != main {
+					std::fs::copy(e.path(), &dst).map_err(|x| format!("{}: {x}", e.path().display()))?;
+				}
+			}
+		}
+		Ok(backup)
+	};
+	let ed = save_cli::Editor { prog: "Liberl-SaveEditor", games: "Trails in the Sky 1st Chapter and 2nd Chapter", titles: "sky1, sky2", open: &open, list: &list, write: &write };
+	save_cli::run(&ed, args)
+}
+
 fn main() {
 	kiseki_tool::crash::install("Liberl-SaveEditor", env!("VER_LIBERLSAVEEDITOR"));
+	let args: Vec<String> = std::env::args().skip(1).collect();
+	if !args.is_empty() {
+		cli_common::attach_console();
+		if let Some(code) = cli_editor(&args) {
+			std::process::exit(code);
+		}
+		eprintln!("unknown command {}\n", args[0]);
+		cli_editor(&["help".to_string()]);
+		std::process::exit(2);
+	}
 	let opts = eframe::NativeOptions {
 		viewport: egui::ViewportBuilder::default().with_title(TITLE).with_inner_size([1360.0, 820.0]).with_min_inner_size([1000.0, 620.0]).with_icon(liberl_icon()),
 		centered: true,

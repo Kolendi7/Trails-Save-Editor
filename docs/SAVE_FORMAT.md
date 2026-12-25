@@ -2,7 +2,7 @@
 
 **English** · [Russian](SAVE_FORMAT_RU.md)
 
-This document describes how the save files of the supported games are built and where the editors find each value. Everything here was found by comparing saves with the game's screens and by reading the game executables; the addresses are the ones the code uses (`src/calvard/save.rs`, `src/crossbell/ed7save.rs`, `src/crossbell/fish.rs`, `src/liberl/liberl_save.rs`, `src/liberl/fish.rs`).
+This document describes how the save files of the supported games are built and where the editors find each value. Everything here was found by comparing saves with the game's screens and by reading the game executables; the addresses are the ones the code uses (`src/calvard/save.rs`, `src/crossbell/ed7save.rs`, `src/crossbell/fish.rs`, `src/liberl/liberl_save.rs`, `src/liberl/fish.rs`, `src/erebonia/save.rs`, `src/nayuta/save.rs`).
 
 All numbers are little-endian. Offsets are given from the start of the **unpacked** save data. `u16` / `u32` are unsigned 2- and 4-byte integers, `f32` / `f64` are IEEE floats.
 
@@ -13,11 +13,17 @@ All numbers are little-endian. Offsets are given from the start of the **unpacke
 - [Calvard: Daybreak, Daybreak II, Horizon](#calvard-daybreak-daybreak-ii-horizon)
 - [Crossbell: Zero, Azure](#crossbell-zero-azure)
 - [Liberl: Sky 1st Chapter, Sky 2nd Chapter](#liberl-sky-1st-chapter-sky-2nd-chapter)
+- [Erebonia: Cold Steel I–IV, Reverie](#erebonia-cold-steel-iiv-reverie)
+- [Nayuta: Boundless Trails](#nayuta-boundless-trails)
+- [Levels, EXP and stats](#levels-exp-and-stats)
+- [New Game+](#new-game)
 - [How the editors write a save](#how-the-editors-write-a-save)
 
 ## How a save file is packed
 
-All six games keep a save in a numbered folder under `Saved Games\Falcom\<game>`:
+This part is about Calvard, Crossbell and Liberl; [Cold Steel, Reverie](#erebonia-cold-steel-iiv-reverie) and [Nayuta](#nayuta-boundless-trails) are packed differently and have their own sections.
+
+These games keep a save in a numbered folder under `Saved Games\Falcom\<game>` (Sky: in its `savedata` folder):
 
 | Game | Folder | File |
 |---|---|---|
@@ -64,7 +70,7 @@ Many counters in Calvard and Liberl are script variables: a u32 that holds `0x40
 
 | Field | Daybreak | Daybreak II | Horizon | Type |
 |---|---|---|---|---|
-| Character records | `0x9BCE0` × 1000 bytes, 21 | `0x17762C` × 1132, 26 | `0x197398` × 1252, 40 | see below |
+| Character records | `0x9BCE0` × 1000 bytes, 21 | `0x17762C` × 1132, 26 | `0x197398` × 1252, 62 | see below |
 | Items | `0xB7068`, ids up to 4503 | `0x196AD8`, up to 4940 | `0x1BB4B0`, up to 4921 | 4 bytes per id |
 | Sepith | `0x190178` | `0x270CB8` | `0x297960` | 8 × u32 |
 | Mira | `0x190198` | `0x270CD8` | `0x297980` | u32 |
@@ -115,7 +121,7 @@ An item's count is at `items + id × 4`. In Daybreak it is one byte (the next by
 
 ### Party
 
-The line-up is a list of u16 `t_name` numbers ending with `0xFFFF`: the first four are in battle, then the reserve, then guests. Daybreak II and Horizon keep several parties (Horizon has one per route: Van, Rean, Kevin, the finale, Grim Garten). The u32 at the first address of "Current party" is the party number; the party itself is at `start + number × step`.
+The line-up is a list of 64 u16 `t_name` numbers, the rest are `0xFFFF`. After the list come 64 marks (a byte each in Daybreak and Daybreak II, a u32 each in Horizon): `0x1` — a guest who acts alone, `0x2` / `0x4` — only walks along with the party, `0x40` — away from the party now, 262 — an Extra seat (Horizon: Towa and Lapis). Of those without marks the first four are in battle and the next ones in support, as many as there are open seats (u32, 4 bytes before the list, Daybreak II and Horizon); the others are in reserve. Daybreak II and Horizon keep several parties (Horizon has one per route: Van, Rean, Kevin, the finale, Grim Garten). The u32 at the first address of "Current party" is the party number; the party itself is at `start + number × step`.
 
 ### Difficulty
 
@@ -220,7 +226,7 @@ A byte per character. Zero: Elie, Tio, Randy; 5 points per heart, 13 hearts. Azu
 
 | Field | Sky 1st | Sky 2nd | Type |
 |---|---|---|---|
-| Character records | `0x10258C` × 664 bytes, 24 | `0x114594` × 672, 28 | see below |
+| Character records | `0x10258C` × 664 bytes, 24 | `0x114594` × 672, 40 | see below |
 | Items | `0x11671C`, ids up to 4471 | `0x128A44`, up to 4498 | 4 bytes per id |
 | Difficulty | `0x41034` | `0x51034` | script variable (index) |
 | Total BP | `0x41054` | `0x51054` | script variable |
@@ -251,7 +257,7 @@ Sepith, mira, medals and play time are at the same distance from the end of the 
 | +600 (2nd: +608) | | equipment: weapon, armour, shoes, 2 accessories |
 | +620 (2nd: +628) | 6 × u32 | appearance: costume, hair, head… |
 
-A character who has not joined yet has an empty record (HP and max HP 0). The game treats such a character as dead, so a party with them goes straight to the game over screen; the editor fills the values with 200 when it adds such a character.
+A character who has not joined yet has an empty record (HP and max HP 0). The game treats such a character as dead, so a party with them goes straight to the game over screen; when the editor adds such a character, it writes the level with the EXP and stats the game would give (see [Levels, EXP and stats](#levels-exp-and-stats)). 13 residents without a `t_status` row get 200 of each.
 
 ### Items
 
@@ -269,9 +275,112 @@ A quest record is 80 bytes: flags u16 at +10 (4 = completed in this playthrough,
 
 8 bytes per fish in table order: u16 flags (1 = caught, 2 = rank A), u16 count, f32 record. Total catches Small / Medium / Large are three u32 at `0x20AB50`.
 
+## Erebonia: Cold Steel I–IV, Reverie
+
+The save is a file, `saveNNN.dat` or `autosaveNN.dat`, in `Saved Games\Falcom\ed8` (Cold Steel I), `ed8_2` (II), `ed8_psv3` (III), `ed8_psv4` (IV) and `ed8_psv5` (Reverie). The code is in `src/erebonia/save.rs`; every address is a field of the game's profile there.
+
+- **Cold Steel I, II** — no compression and no checksum; the first u32 is the file size.
+- **Cold Steel III, IV** — the file size is the u32 at `0x8`. In IV the u32 at `0xC` is a checksum: CRC32 (polynomial `0xEDB88320`) of the data from `0x10`, the initial value is the length of that data, no final XOR (`ed8_4_PC.exe`, RVA `0x9C010`).
+- **Reverie** — the whole file is one zstd frame (level 1, with the content size in the header, no zstd checksum); inside, the header and the checksum are as in Cold Steel IV.
+
+### Main fields
+
+| Field | CS I | CS II | CS III | CS IV | Reverie | Type |
+|---|---|---|---|---|---|---|
+| File size | 460,992 | 493,976 | 1,311,424 | 1,463,976 | 1,720,032 | bytes, unpacked |
+| Character records | `0x480` × 80, 32 | `0x484` × 64, 96 | `0x49C` × 92, 48 | `0x4D8` × 92, 64 | `0x588` × 80, 64 | see below |
+| Party | `0x466` | `0x46C` | `0x474` | `0x478` | `0x478` | u16, `0xFFFF` = empty |
+| Second party | — | `0x78580` | — | `0x4A8` | `0x500` | the same |
+| Support | — | — | `0x494` | `0x4A0` | `0x4F8` | 4 × u16 |
+| Equipment | `0xE80`, 7 | `0x1C84`, 8 | `0x349C`, 10 | `0x44D8`, 10 | `0x3788`, 10 | u16 per character, `9999` = empty |
+| Orbment | `0x11C0` | `0x26A4` | `0x3F7C` | `0x5358` | `0x4B08` | 9 × u16 per character: master quartz and 8 slots |
+| Inventory | `0x40C24`, step 36 | `0x354EC`, step 32 | `0x365A0`, step 32 | `0x36F1C`, step 32 | `0x38E84`, step 16 | see below |
+| Sepith | `0x657D4` | `0x66194` | `0x67648` | `0x68244` | `0x80B68` | 7 × u32 |
+| Sepith Mass | `0x657F0` | `0x661B0` | `0x67664` | `0x68260` | `0x80B84` | u32 |
+| Mira | `0x65814` | `0x661D4` | `0x676A8` | `0x682A4` | `0x80C08` | u32 |
+| Casino tokens | — | — | — | `0x682B0` | — | u32 |
+| Play time | `0x6B748` | `0x71208` | `0x78440` | `0x7CA58` | `0x95AB0` | f64, seconds |
+| Difficulty | `0x67848` | `0x69B1C` | `0x67EEC` | `0x68EF0` | `0x81EF0` | byte |
+| Chapter | `0x67824` | `0x69AF8` | `0x67EC4` | `0x68EC8` | `0x81EC8` | u32 |
+| Map / slot description | `0x40C` / `0x414` | `0x40C` / `0x414` | `0x414` / `0x41C` | `0x414` / `0x41C` | `0x414` / `0x41C` | strings |
+| Rank / AP / bonus AP | `0x6785C`, `0x67860`, `0x678CC` | `0x69B20`, `0x69B24`, `0x69B50` | `0x67EF0`, `0x67EF4`, `0x67EF8` | `0x68EF4`, `0x68EF8`, `0x68EFC` | `0x81EF4`, `0x81EF8`, `0x81EFC` | u32 (RP in Reverie) |
+| Rating / class | — | — | `0x67F00`, `0x67F04` | `0x68F04`, `0x68F08` | — | u32 |
+| Battle records | `0x671B8` | `0x68E54` | `0x6AF8C` | `0x6BFB0` | `0x84F7C` | u32 in a row |
+| Enemy journal | `0x6B750`, step 66, up to 312 | `0x71210`, step 48, up to 512 | `0x6D444`, step 48, up to 512 | `0x6EA58`, step 48, up to 768 | `0x87AB0`, step 48, up to 768 | see below |
+| Fishing | `0x66124`, step 164 | `0x66B1C`, step 176 | `0x68BF0`, step 176 | `0x69BF4`, step 176 | `0x82C74`, step 160 | see below |
+| Script flags | `0x67418` | `0x692EC` | `0x676B8` | `0x682BC` | `0x80C3C` | bits |
+
+### Character record
+
+| Field | CS I, II | CS III | CS IV, Reverie |
+|---|---|---|---|
+| Level | +`0x24` u16 | +`0x38` u16 | +`0x40` u16 |
+| EXP | +`0x28` u32 | +`0x34` u32 | +`0x3C` u32 |
+
+HP and max HP are u32 at +0 and +4, then EP, max EP, CP, max CP (u16) and STR, DEF, ATS, ADF, DEX, AGL, SPD, MOV, RNG (u16; in Cold Steel IV and Reverie STR, DEF, ATS and ADF are u32). The record number is the character's `t_name` number. An empty place has max HP 0.
+
+### Party
+
+- **Cold Steel I, II:** 4 places in battle, 4 in reserve and a copy of the reserve. While the second list of Cold Steel II is not empty (aboard the *Courageous*), it is the party the menu shows.
+- **Cold Steel III, IV:** 4 places in battle, then support and reserve in a row; the support is also written to its own list. Cold Steel IV keeps a second party for the chapters where the group is split. A u32 per character from `0x151DC` holds marks: bit 0 — the character is with you, `0x1000000` — a guest at the end of the party list.
+- **Reverie:** two lists of 64 places: the first is the story's party, the second one the Reverie Corridor's. Every character has a word at `0x17F04 + 4 × number` in three sets `0x100` apart: story, Corridor, Daydream episodes. `0x20000000` — available in the Corridor, `0x2000000` — an Extra place, `0x1000000` — a guest.
+
+### Items
+
+The inventory is a list without gaps in the order the items were obtained: u16 number, u16 amount (Reverie: u32 amount at +4). Removing an item moves the rest up.
+
+### Enemy journal
+
+A list of records up to the first empty one: the enemy's name (`char[0x20]`, for example `mon004`) and a u16; its high byte is what is open on the card, `0x7F` — everything. From Cold Steel II on, a u16 at +`0x22` holds the level at the time of the battle, and the game shows the numbers for this level.
+
+### Fishing
+
+- **Cold Steel I, II:** a record `F` per fish: three bytes "a fish of this size was caught", the record length (f32) at +4, the places (6 × u32) and the number caught before it. Angler points are at `0x658D0` / `0x6627C`, Times Fished at `0x673E0` / `0x69264`.
+- **Cold Steel III, IV, Reverie:** the record length (f32) at `R`, the record holder (u16) at +4, the number caught (u16) at +6, three size marks at −4, three places (u32) at −`0x10`. *Catches* — pairs "character, number" — are at `0x6ACE0` / `0x6BCE4` / `0x84A64`, *Fish Types Caught* at `0x67F0C` / `0x68F10` / `0x81F10`.
+
+### New Game+ in Cold Steel and Reverie
+
+The bit of the script flag 259 (Cold Steel I), 6403 (II), 771 (III, IV, Reverie).
+
+## Nayuta: Boundless Trails
+
+A slot is a folder `dataNNNN` in `Saved Games\Falcom\Nayuta`: `savedata.dat` (819,200 bytes, not compressed), `info.txt` (the slot description) and `icon0.png`. The last 8 bytes are two sums, as in Zero and Azure: the sum of all u32 before them, and `−(sum + number of those u32)`. The code is in `src/nayuta/save.rs`.
+
+The state of the game is stored twice: from `0x0` the current one, from `0x6040` a slightly earlier one. The editor writes its changes to both.
+
+| Field | Address | Type |
+|---|---|---|
+| Level | `0x4` | u32 |
+| Max HP / HP | `0x8` / `0xC` | f32 |
+| STR / DEF / INT | `0x10` / `0x14` / `0x20` | f32 |
+| EXP | `0x1FC` | u32 |
+| Mira | `0x394` | u32 |
+| Play time | `0x464` | u32, frames, 30 per second |
+| Script flags | `0x46C` | 5000 × u32 |
+| Items | `0x528C` | 992 × u16, the amount by item number |
+| Wins over enemies | `0x5CCC` | 186 × byte |
+| "Item was shown" | `0x5D8C` | 2 bits per item |
+
+- **Level.** The game calculates the stats from the level (`nys.exe`): HP = 10 × L^1.1 + 30, STR = 2.75 × L^1.2 + 7.5, DEF = 3 × L^1.2 + 5, INT = 2.6 × L^1.18 + 5. A level starts at 3 × (L + 1)³ EXP. Equipment is not included.
+- **Difficulty** — the flag 404: 0 Normal, 1 Beginner, 2 Hard, 3 Infinite.
+- **New Game+** — the flags 545–555: what was carried over (level, mira, equipment, magic, skills, ratings, food, collection, enemies, shop, shards).
+- **Collection** — the items 800–927; the flag `2300 + number` is 1 when the find is given to the museum.
+- **Achievements** — the items 600–655; the amount is the progress.
+
+## Levels, EXP and stats
+
+This is how the games themselves count them (`t_status`, `src/growth.rs`); the editors use it for characters who have not joined yet:
+
+- a level `L` starts at `100 × L × (L + 3) × factor` EXP; the factor is the character's own, 0.98…1.02;
+- a stat is `base + integer part of (growth × L)`; the save keeps it together with the equipment.
+
+## New Game+
+
+One bit marks a second playthrough. In Calvard and Liberl it is a story flag (bits from `0xC`): 304 in Daybreak, Daybreak II, Horizon and Sky 1st, 404 in Sky 2nd. Zero has the flag 724, Azure 263 (bits from the story flags). The flags next to it are the game's own settings (levels carried over, stronger enemies in Sky); the editors do not touch them.
+
 ## How the editors write a save
 
-1. Before writing, the slot folder is copied to a backup: `Backups` next to the program (SE-Calvard, SE-Crossbell) or `LiberlSaveEditor_backup` next to the save folder (SE-Liberl).
-2. The checksum (or the two sums) is recalculated.
-3. The data is compressed as the game expects (content size in the header, no zstd checksum); for Sky 2nd the container is rebuilt with the original picture and description.
+1. Before writing, the slot is copied to `Backups\<game>\<slot>_<date>_<time>` next to the program.
+2. The checksum (or the two sums) is recalculated, if the game has one.
+3. The data is compressed as the game expects (content size in the header, no zstd checksum), if the game compresses it; for Sky 2nd the container is rebuilt with the original picture and description.
 4. The result is written to a temporary file, unpacked again and compared with the data; only then does it replace the save.

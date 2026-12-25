@@ -26,14 +26,23 @@ Trails through Daybreak · Trails through Daybreak II · Trails beyond the Horiz
   4. Tabs:
      • «General» — mira, sepith (Earth, Water, Fire, Wind, Time, Space, Mirage, Sepith Mass),
        difficulty (Command Battle and Field Battle), tokens, Arkride Solutions: Total SP and Office Rank
-       (calculated automatically), the L.G.C. gauges (Law, Gray, Chaos) with levels, play time;
-     • «Party» — cards in three zones: «In battle» (4 slots), «Reserve», «Can be added».
+       (calculated automatically), the L.G.C. gauges (Law, Gray, Chaos) with levels, play time, the Geneses found
+       (Daybreak, Daybreak II); the New Game+ tick — a «second playthrough»: tutorials are skipped, items and
+       levels are not carried over;
+     • «Party» — cards in lists: «In party» (4 battle slots), «Support», «Reserve», «Can be added».
+       On the right of «In party» are two Guest/Extra slots. Anyone except Van can go there and acts
+       on their own in battle. Towa and Lapis (Horizon) can only be placed there.
+       Some characters (◆) are hidden; show them and the character IDs in «About».
+       Click a list title («In party», «Reserve»…) to collapse it.
        Drag a card onto another one, or click two cards, to swap them; drag a card into «Can be added»
        to remove it from the party. Van can't be removed. Characters who haven't joined yet in the story
-       get level 1 (no weapon or crafts) — test on a new slot;
+       get Van's level with the EXP and stats of that level, as the game calculates them (no weapon
+       or crafts) — test on a new slot.
+       «⚠ no record» — the character is in the game data but has no record in the save (Daybreak II:
+       Bergard, Rixia, Cao; Horizon: Kurogane, Ixs, Mirabel, Mare): the game may crash;
      • «Items» — the same categories as in the game (Items, Cooking, Weapons, Armor, Acc., Quartz, Mats.,
        Key, Holo Cores, DLC), with icons and search by name. Untick «In inventory» to add an item you
-       don't have. «All "0" / "1" / "99"» — applies to every visible item at once.
+       don't have. «All "0" / "1" / "max"» (max — the item's limit in the game) — applies to every visible item at once.
      • «Battle» — the enemy log by area, as in the game: a list with portraits on the left, the enemy card
        on the right (Base Lv, HP, EXP, stats, elements, sepith, items — for the chosen difficulty). The tick
        logs an enemy or removes it; log achievements follow;
@@ -42,7 +51,7 @@ Trails through Daybreak · Trails through Daybreak II · Trails beyond the Horiz
        complete / uncheck, right-click a completed one — reward claimed.
   5. «Save to this slot» — writes the changes to the selected slot. Before that, the slot is copied to the
      «Backups» folder next to the program — you can restore it from there.
-     «Save to new slot» — writes the edited save to the first free slot; the selected one stays as it was.
+     «Save to new slot» — writes the edited save to a slot you choose (the first free one is suggested); the selected one stays as it was.
      «Discard changes» — reverts everything to how it was when the slot was opened.
 
   Close the game or return to the title screen before writing: the game keeps its slots open.

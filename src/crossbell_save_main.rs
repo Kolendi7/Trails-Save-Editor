@@ -10,6 +10,8 @@
 //! data.dat рядом с программой.
 
 
+mod cli_common;
+mod save_cli;
 mod gui_common;
 mod extra;
 
@@ -28,6 +30,8 @@ fn title() -> &'static str {
 
 #[path = "crossbell_fish.rs"]
 mod fish_tab;
+#[path = "crossbell_notebook.rs"]
+mod notebook;
 
 /// Games on the selection screen: cover key in data.dat (covers/<key>.png) and title.
 ///
@@ -112,10 +116,10 @@ impl MonCard<'_> {
 		let narrow = r.width() < Self::NARROW;
 		let q = if narrow { Self::narrow(r.width()).0 } else { ((r.width() * 0.42) / 566.0).min((r.height() - 36.0) / 820.0).max(0.3) };
 		let frame = Rect::from_min_size(Pos2::new(r.min.x + 22.0, r.min.y + 14.0 + 42.0 * q), Vec2::new(557.0, 425.0) * q);
-		pt.rect(frame, 10, p.div2, Stroke::new(3.0_f32, p.div), StrokeKind::Inside);
-		pt.rect_stroke(frame.shrink(7.0), 7, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+		pt.rect(frame, 5, p.div2, Stroke::new(3.0_f32, p.div), StrokeKind::Inside);
+		pt.rect_stroke(frame.shrink(7.0), 5, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 		let sheet = if narrow { Rect::from_min_size(Pos2::new(frame.max.x + 20.0, frame.min.y + 49.0 * q), Vec2::new(566.0, 327.0) * q) } else { Rect::from_min_size(Pos2::new(frame.min.x - 3.0 * q, frame.max.y + 26.0 * q), Vec2::new(566.0, 327.0) * q) };
-		pt.rect_filled(sheet, 8, p.div2);
+		pt.rect_filled(sheet, 5, p.div2);
 		if let Some(t) = self.atlas {
 			let k = 2.0 * q;
 			let cell = Rect::from_min_size(frame.min + Vec2::new(22.0 * q, 22.0 * q - 33.0 * k), Vec2::splat(256.0 * k));
@@ -126,6 +130,10 @@ impl MonCard<'_> {
 		let fit = |size: f32| lines.iter().map(|l| pt.layout_no_wrap(l.to_string(), f_body(size), p.text).size().x).fold(0.0, f32::max);
 		let size = 40.0 * q;
 		let size = size * ((sheet.width() - 40.0 * q) / fit(size).max(1.0)).min(1.0);
+		for k in 0..4 {
+			let y = (sheet.min.y + (94.0 + k as f32 * 69.0) * q).round() + 0.5;
+			pt.line_segment([Pos2::new(sheet.min.x + 20.0 * q, y), Pos2::new(sheet.max.x - 20.0 * q, y)], Stroke::new(1.0_f32, p.div));
+		}
 		for (k, l) in lines.iter().enumerate() {
 			pt.text(Pos2::new(sheet.min.x + 24.0 * q, sheet.min.y + (60.0 + k as f32 * 69.0) * q), Align2::LEFT_CENTER, *l, f_body(size), p.text);
 		}
@@ -168,7 +176,7 @@ impl MonCard<'_> {
 			let bw = (rw - gap * (row.len() - 1) as f32) / row.len() as f32;
 			for (k, (lab, v)) in row.iter().enumerate() {
 				let bx = Rect::from_min_size(Pos2::new(rx + k as f32 * (bw + gap), y), Vec2::new(bw, 36.0 * z));
-				pt.rect_filled(bx, 4, p.div2);
+				pt.rect_filled(bx, 5, p.div2);
 				pt.text(Pos2::new(bx.min.x + 12.0 * z, bx.center().y), Align2::LEFT_CENTER, *lab, f_body(16.0 * z), p.muted);
 				pt.text(Pos2::new(bx.max.x - 12.0 * z, bx.center().y), Align2::RIGHT_CENTER, v, f_semi(17.0 * z), p.text);
 			}
@@ -359,24 +367,6 @@ fn default_dir(game: usize) -> String {
 	std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Saved Games").join("Falcom").join(profile(game).falcom)).filter(|p| p.is_dir()).map(|p| p.display().to_string()).unwrap_or_default()
 }
 
-/// Time in the backup name (UTC): 2026-10-24_01-50-25.
-///
-/// Время в имени резервной копии (UTC): 2026-10-24_01-50-25.
-fn stamp() -> String {
-	let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
-	let (days, rem) = (s.div_euclid(86400), s.rem_euclid(86400));
-	let z = days + 719_468;
-	let era = z.div_euclid(146_097);
-	let doe = z - era * 146_097;
-	let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-	let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-	let mp = (5 * doy + 2) / 153;
-	let d = doy - (153 * mp + 2) / 5 + 1;
-	let m = if mp < 10 { mp + 3 } else { mp - 9 };
-	let y = yoe + era * 400 + i64::from(m <= 2);
-	format!("{y:04}-{m:02}-{d:02}_{:02}-{:02}-{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
-}
-
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 	std::fs::create_dir_all(to)?;
 	for e in std::fs::read_dir(from)?.flatten() {
@@ -514,6 +504,9 @@ struct App {
 	pics: Pics,
 	note_tex: Option<Option<egui::TextureHandle>>,
 	status: String,
+	/// how to build the status line again after a language change (relive)
+	///
+	/// как собрать строку состояния заново после смены языка (relive)
 	status_live: Option<(String, LangText)>,
 	dialog: Dialog<Act>,
 	/// the "Save to slot" window
@@ -593,9 +586,10 @@ fn dir_signature(root: &Path) -> u64 {
 impl App {
 	fn new(cc: &eframe::CreationContext) -> App {
 		setup_fonts(&cc.egui_ctx);
-		tick_green();
+		editor_look();
 		egui_extras::install_image_loaders(&cc.egui_ctx);
 		let st = Settings::load("Crossbell-SaveEditor.ini", "Crossbell-SaveEditor");
+		zones_load(st.get("zones"));
 		let pal = Pal::get(st.get("dark") != Some("0"));
 		apply_visuals(&cc.egui_ctx, &pal);
 		let mut app = App {
@@ -734,6 +728,7 @@ impl App {
 	fn save_settings(&mut self) {
 		self.st.set("dark", if self.pal.dark { "1" } else { "0" });
 		self.st.set("tab3", &self.tab.to_string());
+		self.st.set("zones", &zones_text());
 		self.st.set("zoom", &format!("{:.2}", self.zoom));
 		if self.game.is_some() {
 			self.st.set(&self.key("dir"), &self.dir);
@@ -757,6 +752,9 @@ impl App {
 		self.sel = keep.and_then(|n| self.slots.iter().position(|s| s.name == n));
 	}
 
+	/// A status line that follows the window's language.
+	///
+	/// Строка состояния, которая следует за языком окна.
 	fn set_status_live(&mut self, f: LangText) {
 		self.status = f();
 		self.status_live = Some((self.status.clone(), f));
@@ -923,7 +921,7 @@ impl App {
 	fn overwrite(&mut self) {
 		let (Some(i), Some(mut d)) = (self.sel, self.data.clone()) else { return };
 		let slot = &self.slots[i];
-		let backup = unique_path(exe_dir().join("Backups").join(GAMES[self.game.unwrap_or(0)].1).join(format!("{}_{}", slot.name, stamp())));
+		let backup = kiseki_tool::backup::path(&exe_dir().join("Backups"), GAMES[self.game.unwrap_or(0)].1, &slot.name, "");
 		if let Err(e) = copy_dir(&slot.dir, &backup) {
 			self.dialog = Dialog::Info(format!("Could not back up the slot — it was not changed.\n{e}"));
 			return;
@@ -964,7 +962,7 @@ impl App {
 		}
 		let to = PathBuf::from(self.dir.trim()).join(&n);
 		let from = self.slots[i].dir.clone();
-		let backup = to.exists().then(|| unique_path(exe_dir().join("Backups").join(GAMES[self.game.unwrap_or(0)].1).join(format!("{n}_{}", stamp()))));
+		let backup = to.exists().then(|| kiseki_tool::backup::path(&exe_dir().join("Backups"), GAMES[self.game.unwrap_or(0)].1, &n, ""));
 		if let Some(b) = &backup
 			&& let Err(e) = copy_dir(&to, b)
 		{
@@ -1154,7 +1152,7 @@ impl App {
 					ui.add_space(3.0);
 				}
 				ui.add_space(6.0);
-				if primary_button_icon(ui, &p, "Got it", Some("check"), Vec2::new(120.0, 30.0), 8, f_semi(14.0), true).clicked() {
+				if primary_button_icon(ui, &p, "Got it", Some("check"), Vec2::new(120.0, 30.0), 5, f_semi(14.0), true).clicked() {
 					close = true;
 				}
 			});
@@ -1238,20 +1236,27 @@ impl App {
 		}
 	}
 
+	/// Window tabs: number and caption; 5 is Fishing, it stands before System Record (4), as in the other editors.
+	///
+	/// Вкладки окна: номер и подпись; 5 — «Рыбалка», стоит перед System Record (4), как у других редакторов.
+	fn tabs(&self) -> Vec<(usize, &'static str)> {
+		vec![(0, "General"), (1, "Party"), (2, "Items"), (3, "Combat"), (5, "Fishing"), (4, "System Record")]
+	}
+
 	fn ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
 		let p = self.pal;
 		let full = ui.max_rect();
 		let x0 = full.min.x + 20.0;
 		let w = full.width() - 40.0;
-		let mut y = full.min.y + 16.0;
+		let mut y = full.min.y + 15.0;
 		ui.painter().galley(Pos2::new(x0, y), ui.fonts(|f| f.layout_job(caps_job("Save folder", p.muted))), p.muted);
 		{
-			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x0, y + 21.0), Vec2::new(w, 36.0))));
+			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x0, y + 20.0), Vec2::new(w, 35.0))));
 			let hint = format!("C:\\Users\\…\\Saved Games\\Falcom\\{}", self.g.falcom);
-			let (ch, cl, _) = path_field(&mut r, &p, "dir", &mut self.dir, 36.0, &hint, "Browse…", false, true);
-			let br = Rect::from_min_size(Pos2::new(x0 + w - 360.0, y - 4.0), Vec2::new(360.0, 22.0));
+			let (ch, cl, _) = path_field(&mut r, &p, "dir", &mut self.dir, 35.0, &hint, "Browse…", false, true);
+			let br = Rect::from_min_size(Pos2::new(x0 + w - 360.0, y - 8.0), Vec2::new(360.0, 21.0));
 			let mut b = ui.new_child(egui::UiBuilder::new().max_rect(br).layout(egui::Layout::right_to_left(egui::Align::Center)));
-			if small_button(&mut b, &p, "Select game", Some("switch"), 22.0, true, p.text).on_hover_text("Back to game selection").clicked() {
+			if small_button(&mut b, &p, "Select game", Some("switch"), 21.0, true, p.text).on_hover_text("Back to game selection").clicked() {
 				self.save_settings();
 				self.game = None;
 				self.status.clear();
@@ -1272,10 +1277,10 @@ impl App {
 				self.save_settings();
 			}
 		}
-		y += 21.0 + 36.0 + 8.0;
-		{
-			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 28.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
-			r.spacing_mut().item_spacing.x = 8.0;
+		y += 20.0 + 35.0 + 8.0;
+		let buttons = {
+			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 30.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
+			r.spacing_mut().item_spacing.x = 10.0;
 			if theme_button(&mut r, &p, 26.0).clicked() {
 				self.pal = Pal::get(!self.pal.dark);
 				apply_visuals(ctx, &self.pal);
@@ -1287,15 +1292,18 @@ impl App {
 			if small_button(&mut r, &p, "Tips", Some("help"), 26.0, true, p.text).clicked() {
 				self.tips = true;
 			}
-		}
-		y += 36.0;
-		let bottom = full.max.y - 56.0;
+			r.min_rect().min.x
+		};
+		let tabs = self.tabs();
+		let labels: Vec<&str> = tabs.iter().map(|t| t.1).collect();
+		y += if tabs_fit(ui, &labels, x0 + 300.0 + 15.0, buttons) { 7.0 } else { 37.0 };
+		let bottom = full.max.y - 57.0;
 		let lw = 300.0;
 		let list = Rect::from_min_max(Pos2::new(x0, y), Pos2::new(x0 + lw, bottom));
-		ui.painter().rect(list, 10, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+		ui.painter().rect(list, 5, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 		let mut open = None;
 		{
-			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(6.0)));
+			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(5.0)));
 			let total = self.slots.len();
 			let found = self.vis_slots().len();
 			if slot_search(&mut c, &p, "slot_q", &mut self.slot_q, found, total) {
@@ -1305,34 +1313,34 @@ impl App {
 			let mut area = egui::ScrollArea::vertical().id_salt(("slots", self.g.dir)).auto_shrink([false, false]);
 			if std::mem::take(&mut self.scroll_sel)
 				&& let Some(k) = self.sel.and_then(|s| vis.iter().position(|&v| v == s)) {
-					let row = 82.0 + c.spacing().item_spacing.y;
+					let row = 80.0 + c.spacing().item_spacing.y;
 					let view = c.available_height();
 					let cur = egui::scroll_area::State::load(c.ctx(), c.make_persistent_id(egui::Id::new(("slots", self.g.dir)))).map_or(0.0, |s| s.offset.y);
 					let top = k as f32 * row;
-					if top < cur || top + 82.0 > cur + view {
-						area = area.vertical_scroll_offset(if top < cur { top } else { top + 82.0 - view });
+					if top < cur || top + 80.0 > cur + view {
+						area = area.vertical_scroll_offset(if top < cur { top } else { top + 80.0 - view });
 					}
 				}
-			area.show_rows(&mut c, 82.0, vis.len(), |ui, range| {
+			area.show_rows(&mut c, 80.0, vis.len(), |ui, range| {
 				for i in range.map(|k| vis[k]) {
 					let s = &self.slots[i];
-					let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 82.0), Sense::click());
+					let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 80.0), Sense::click());
 					if self.sel == Some(i) {
-						ui.painter().rect_filled(r, 7, p.sel);
+						ui.painter().rect_filled(r, 5, p.sel);
 					} else if resp.hovered() {
-						ui.painter().rect_filled(r, 7, p.div2.gamma_multiply(0.6));
+						ui.painter().rect_filled(r, 5, p.div2.gamma_multiply(0.6));
 					}
-					ui.painter().rect_stroke(r, 7, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+					ui.painter().rect_stroke(r, 5, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 					ui.painter().text(Pos2::new(r.min.x + 10.0, r.min.y + 13.0), Align2::LEFT_CENTER, slot_label(&s.name), f_mono(12.0), p.muted);
-					ui.painter().text(Pos2::new(r.max.x - 10.0, r.min.y + 11.0), Align2::RIGHT_CENTER, &s.when, f_body(11.5), p.muted);
+					ui.painter().text(Pos2::new(r.max.x - 10.0, r.min.y + 10.0), Align2::RIGHT_CENTER, &s.when, f_body(10.0), p.muted);
 					let w = r.width() - 20.0;
-					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 24.0), Vec2::new(w, 18.0)), &s.title, f_semi(13.5), p.text, Align2::LEFT_CENTER);
-					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 43.0), Vec2::new(w, 17.0)), &s.sub, f_body(12.5), p.text, Align2::LEFT_CENTER);
+					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 19.0), Vec2::new(w, 20.0)), &s.title, f_semi(14.0), p.text, Align2::LEFT_CENTER);
+					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 40.0), Vec2::new(w, 17.0)), &s.sub, f_body(12.5), p.text, Align2::LEFT_CENTER);
 					let mut pt = if s.playtime.is_empty() { String::new() } else { format!("Play time {}", s.playtime) };
 					if !s.difficulty.is_empty() {
 						pt += &format!("  ·  {}", s.difficulty);
 					}
-					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 62.0), Vec2::new(w, 16.0)), &pt, f_body(11.5), p.muted, Align2::LEFT_CENTER);
+					paint_text_clipped(ui, Rect::from_min_size(Pos2::new(r.min.x + 10.0, r.min.y + 60.0), Vec2::new(w, 16.0)), &pt, f_body(11.5), p.muted, Align2::LEFT_CENTER);
 					if resp.clicked() {
 						open = Some(i);
 					}
@@ -1347,19 +1355,19 @@ impl App {
 		if let Some(i) = open {
 			self.ask_open(i);
 		}
-		let right = Rect::from_min_max(Pos2::new(x0 + lw + 16.0, y), Pos2::new(x0 + w, bottom));
+		let right = Rect::from_min_max(Pos2::new(x0 + lw + 15.0, y), Pos2::new(x0 + w, bottom));
 		if self.data.is_none() {
-			ui.painter().rect(right, 10, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+			let right = Rect::from_min_max(Pos2::new(right.min.x, right.min.y + 48.0), right.max);
+			ui.painter().rect(right, 5, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 			ui.painter().text(right.center(), Align2::CENTER_CENTER, "Select a slot on the left", f_body(14.0), p.muted);
 		} else {
-			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(right.min, Vec2::new(right.width(), 36.0))));
-			let tabs = [(0, "General"), (1, "Party"), (2, "Items"), (3, "Combat"), (5, "Fishing"), (4, "System Record")];
+			let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(right.min, Vec2::new(right.width(), 38.0))));
 			let mut k = tabs.iter().position(|t| t.0 == self.tab).unwrap_or(0);
-			segmented(&mut r, &p, "tab", &tabs.map(|t| t.1), &mut k, None, 36.0, 9, f_body(14.0), &[]);
+			segmented(&mut r, &p, "tab", &labels, &mut k, None, 38.0, 5, f_body(15.0), &[]);
 			self.tab = tabs[k].0;
 			let body = Rect::from_min_max(Pos2::new(right.min.x, right.min.y + 48.0), right.max);
-			ui.painter().rect(body, 10, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
-			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(body.shrink2(Vec2::new(16.0, 12.0))));
+			ui.painter().rect(body, 5, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(body.shrink2(Vec2::new(16.0, 10.0))));
 			match self.tab {
 				0 => self.general(&mut c, ctx),
 				1 => self.lineup(&mut c, ctx),
@@ -1369,201 +1377,32 @@ impl App {
 				_ => self.records_tab(&mut c, ctx),
 			}
 		}
-		let br = Rect::from_min_max(Pos2::new(x0, bottom + 12.0), Pos2::new(x0 + w, full.max.y - 10.0));
+		let br = Rect::from_min_max(Pos2::new(x0, bottom + 10.0), Pos2::new(x0 + w, full.max.y - 10.0));
 		let mut r = ui.new_child(egui::UiBuilder::new().max_rect(br).layout(egui::Layout::right_to_left(egui::Align::Center)));
 		r.spacing_mut().item_spacing.x = 10.0;
 		let can = self.changed();
-		if small_button(&mut r, &p, "Save to new slot", Some("file-plus"), 34.0, self.data.is_some(), p.text).on_hover_text("Writes the edited save to another slot (you choose the number); the open one stays as it was").clicked() {
+		if small_button(&mut r, &p, "Save to new slot", Some("file-plus"), 35.0, self.data.is_some(), p.text).on_hover_text("Writes the edited save to another slot (you choose the number); the open one stays as it was").clicked() {
 			self.ask_slot();
 		}
-		if primary_button_icon(&mut r, &p, "Save to this slot", Some("save"), Vec2::new(220.0, 34.0), 9, f_semi(15.0), can).clicked() {
+		if primary_button_icon(&mut r, &p, "Save to this slot", Some("save"), Vec2::new(220.0, 35.0), 5, f_semi(15.0), can).clicked() {
 			let name = self.sel.map(|i| self.slots[i].name.clone()).unwrap_or_default();
 			self.dialog = Dialog::Ask(format!("Write changes to {name}?\n\nThe previous slot is first copied to the «Backups» folder next to the program."), Act::Overwrite);
 		}
-		if can && small_button(&mut r, &p, "Discard changes", Some("undo"), 34.0, true, p.muted).clicked() {
+		if can && small_button(&mut r, &p, "Discard changes", Some("undo"), 35.0, true, p.muted).clicked() {
 			self.data = Some(self.orig.clone());
 		}
 		let sw = r.available_width();
-		paint_text_clipped(&r, Rect::from_min_size(Pos2::new(br.min.x, br.center().y - 9.0), Vec2::new(sw - 10.0, 18.0)), &self.status, f_body(12.5), if self.status.starts_with('✖') { p.warn } else { p.muted }, Align2::LEFT_CENTER);
-	}
-
-	fn general(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-		let p = self.pal;
-		let atlas = self.icons(ctx);
-		let (chapter, place) = self.sel.and_then(|i| self.slots.get(i)).map(|s| (s.title.clone(), s.sub.clone())).unwrap_or_default();
-		let g = self.g;
-		let cell = |c: u32| atlas.as_ref().map(|t| (t.id(), atlas_uv(t, c)));
-		let rank_rows: Vec<RankRow> = g.ranks.iter().zip(g.rank_rewards).map(|(&(r, t), id)| RankRow { name: r.into(), pts: t, rewards: if id == 0 { Vec::new() } else { vec![self.item_of.get(&id).map(|&k| &self.items[k]).map_or((None, format!("#{id}")), |it| (it.icon().and_then(cell), it.name.clone()))] } }).collect();
-		let d = self.data.as_mut().unwrap();
-		const LW: f32 = 118.0;
-		const RW: f32 = 196.0;
-		const FW: f32 = 96.0;
-		const GAP: f32 = 10.0;
-		const LEFT_W: f32 = 2.0 * (LW + GAP + FW) + GAP;
-		const RIGHT_W: f32 = 2.0 * (RW + GAP + FW) + GAP;
-		const COL_GAP: f32 = 48.0;
-		let head = |ui: &mut egui::Ui, t: &str| {
-			ui.add_space(14.0);
-			ui.label(egui::RichText::new(t).font(f_semi(15.5)).color(p.text));
-			ui.add_space(4.0);
-		};
-		let label = |ui: &mut egui::Ui, w: f32, t: &str| {
-			ui.allocate_ui_with_layout(Vec2::new(w, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-				ui.set_min_width(w);
-				ui.label(egui::RichText::new(t).font(f_num(13.0)).color(p.muted));
-			});
-		};
-		let num = |ui: &mut egui::Ui, v: &mut u32, max: u32, _speed: f64| ui.add_sized([FW, 26.0], egui::DragValue::new(v).clamp_existing_to_range(false).range(0..=max).speed(drag_speed(max as f64))).changed();
-		let wide = ui.available_width() >= LEFT_W + COL_GAP + RIGHT_W;
-		let row_layout = if wide { egui::Layout::left_to_right(egui::Align::Min) } else { egui::Layout::top_down(egui::Align::Min) };
-		egui::ScrollArea::vertical().id_salt("general").auto_shrink([false, false]).show(ui, |ui| {
-			ui.spacing_mut().item_spacing = Vec2::new(GAP, 6.0);
-			ui.add_space(4.0);
-			ui.add(egui::Label::new(egui::RichText::new(if chapter.is_empty() { "—" } else { chapter.as_str() }).font(f_semi(26.0)).color(p.text)).wrap());
-			if !place.is_empty() {
-				ui.label(egui::RichText::new(&place).font(f_semi(14.0)).color(p.muted));
-			}
-			ui.horizontal_top(|ui| {
-				ui.vertical(|ui| {
-					ui.set_width(LW + GAP + FW);
-					head(ui, "Currency");
-					ui.horizontal(|ui| {
-						label(ui, LW, "Mira");
-						let mut mira = save::u32_at(d, g.mira);
-						if num(ui, &mut mira, 9_999_999, 100.0) {
-							save::set_u32(d, g.mira, mira);
-						}
-					});
-					ui.horizontal(|ui| {
-						label(ui, LW, "Tokens");
-						let mut v = save::u32_at(d, g.tokens);
-						if num(ui, &mut v, 9_999_999, 10.0) {
-							save::set_u32(d, g.tokens, v);
-						}
-					});
-				});
-				ui.vertical(|ui| {
-					head(ui, "Difficulty");
-					let mut v = save::difficulty(g, d);
-					let v0 = v;
-					ui.horizontal(|ui| {
-						label(ui, LW, "Difficulty");
-						let cur = save::DIFFICULTY.iter().find(|x| x.0 == v).map_or_else(|| format!("? ({v})"), |x| x.1.to_string());
-						egui::ComboBox::from_id_salt("diff").width(FW).selected_text(cur).show_ui(ui, |ui| {
-							for (k, t) in save::DIFFICULTY {
-								ui.selectable_value(&mut v, k, t);
-							}
-						});
-					});
-					if v != v0 {
-						save::set_difficulty(g, d, v);
-					}
-				});
-			});
-			ui.with_layout(row_layout, |ui| {
-				ui.vertical(|ui| {
-					ui.set_width(LEFT_W);
-					head(ui, "Detective Notebook");
-					ui.horizontal(|ui| {
-						label(ui, LW, "DP");
-						let mut dp = save::u32_at(d, g.dp);
-						let top = g.ranks.last().map_or(99_999, |r| r.1).max(dp);
-						if num(ui, &mut dp, top, 1.0) {
-							save::set_dp(g, d, dp);
-						}
-						if !g.ranks.is_empty() {
-							let cur = g.ranks.iter().rposition(|&(_, t)| dp >= t);
-							help_icon(ui, &p, |ui| {
-								rank_table(ui, &p, "Detective ranks", "DP", &rank_rows, cur);
-							});
-						}
-					});
-					if !g.ranks.is_empty() {
-						let dp = save::u32_at(d, g.dp);
-						let cur = g.ranks.iter().rposition(|&(_, t)| dp >= t);
-						ui.horizontal(|ui| {
-							label(ui, LW, "Detective Rank");
-							value_cell(ui, FW, egui::RichText::new(cur.map_or("—", |i| g.ranks[i].0)).font(f_num_semi(14.0)).color(p.text));
-							if let Some(next) = g.ranks.get(cur.map_or(0, |i| i + 1)) {
-								ui.label(egui::RichText::new(format!("{1} more to {0}", next.0, next.1 - dp)).font(f_num(12.5)).color(p.muted));
-							}
-						});
-					}
-					if wide {
-						ui.add_space(-0.5);
-						ui.label(egui::RichText::new("Sepith").font(f_semi(15.5)).color(p.text));
-						ui.add_space(5.5);
-					} else {
-						head(ui, "Sepith");
-					}
-					egui::Grid::new("sepith").num_columns(4).spacing([GAP, 6.0]).show(ui, |ui| {
-						for (k, nm) in SEPITH.iter().enumerate() {
-							ui.allocate_ui_with_layout(Vec2::new(LW, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-								ui.set_min_width(LW);
-								sepith_icon(ui, &atlas, k, 24.0);
-								ui.label(egui::RichText::new(*nm).font(f_num(13.0)).color(p.muted));
-							});
-							let o = g.sepith + k * 4;
-							let mut v = save::u32_at(d, o);
-							if num(ui, &mut v, 99_999, 10.0) {
-								save::set_u32(d, o, v);
-							}
-							if k % 2 == 1 {
-								ui.end_row();
-							}
-						}
-					});
-				});
-				if wide {
-					ui.add_space(COL_GAP - GAP);
-				}
-				ui.vertical(|ui| {
-					ui.set_width(RIGHT_W);
-					head(ui, "Combat Notebook");
-					egui::Grid::new("battle").num_columns(4).spacing([GAP, 6.0]).show(ui, |ui| {
-						for (i, (nm, off)) in save::BATTLE_STATS.iter().enumerate() {
-							label(ui, RW, nm);
-							let at = g.battle + off;
-							let mut v = save::u16_at(d, at);
-							if num(ui, &mut v, 65_535, 1.0) {
-								save::set_u16(d, at, v);
-							}
-							if i % 2 == 1 {
-								ui.end_row();
-							}
-						}
-					});
-				});
-			});
-			ui.with_layout(row_layout, |ui| {
-				ui.vertical(|ui| {
-					ui.set_width(LEFT_W);
-					head(ui, "Play time");
-					let t = save::u32_at(d, g.time);
-					let (mut h, mut m, mut s) = (t / 3600, t % 3600 / 60, t % 60);
-					ui.horizontal(|ui| {
-						label(ui, LW, "Playtime");
-						let w3 = [FW; 3];
-						ui.spacing_mut().item_spacing.x = GAP;
-						let mut ch = false;
-						ch |= ui.add_sized([w3[0], 26.0], egui::DragValue::new(&mut h).clamp_existing_to_range(false).range(0..=9_999).suffix(" h").speed(drag_speed(9_999 as f64))).changed();
-						ch |= ui.add_sized([w3[1], 26.0], egui::DragValue::new(&mut m).clamp_existing_to_range(false).range(0..=59).suffix(" min").speed(drag_speed(59 as f64))).changed();
-						ch |= ui.add_sized([w3[2], 26.0], egui::DragValue::new(&mut s).clamp_existing_to_range(false).range(0..=59).suffix(" s").speed(drag_speed(59 as f64))).changed();
-						if ch {
-							save::set_u32(d, g.time, h * 3600 + m * 60 + s);
-						}
-					});
-				});
-			});
-			ui.add_space(10.0);
-			ui.label(egui::RichText::new("The game updates the time and difficulty in the slot description on the next save.").font(f_body(12.0)).color(p.muted));
-		}).middle_scroll(ui);
+		paint_text_clipped(&r, Rect::from_min_size(Pos2::new(br.min.x, br.center().y - 9.0), Vec2::new(sw - 10.0, 18.0)), &self.status, f_body(13.0), if self.status.starts_with('✖') { p.warn } else { p.muted }, Align2::LEFT_CENTER);
 	}
 
 	/// Party: in battle (4), reserve (up to 4), can be added; dragging or two clicks swap the cards.
 	///
 	/// Отряд: в бою (4), запас (до 4), можно добавить — перетаскивание или два щелчка меняют карточки местами.
 	fn lineup(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+		if zones_touched() {
+			self.lsel = None;
+			self.save_settings();
+		}
 		let g = self.g;
 		let p = self.pal;
 		let (list, have, names) = {
@@ -1591,13 +1430,19 @@ impl App {
 		let slot_click = std::cell::Cell::new(None::<u8>);
 		let armed = self.lsel.is_some() || dragging;
 		let mut drag_from: Option<LPos> = None;
-		let zone = |ui: &mut egui::Ui, title: &str, right: &str, add: &mut dyn FnMut(&mut egui::Ui)| -> egui::Response {
-			let r = egui::Frame::new().fill(p.surface).corner_radius(10).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+		let zone = |ui: &mut egui::Ui, key: &str, title: &str, add: &mut dyn FnMut(&mut egui::Ui)| -> egui::Response {
+			let r = egui::Frame::new().fill(p.surface).corner_radius(5).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
 				ui.set_width(ui.available_width());
-				ui.horizontal(|ui| {
+				let head = ui.horizontal(|ui| {
+					let open = zone_arrow(ui, &p, key);
 					ui.label(egui::RichText::new(title).font(f_semi(13.5)).color(p.text));
-					ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(egui::RichText::new(right).font(f_body(12.0)).color(p.muted)));
+					ui.add_space(ui.available_width().max(0.0));
+					open
 				});
+				zone_click(ui, key, head.response.rect);
+				if !head.inner {
+					return;
+				}
 				ui.add_space(4.0);
 				ui.horizontal_wrapped(|ui| {
 					ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
@@ -1615,7 +1460,7 @@ impl App {
 			let name = this.who_name(nid);
 			let selected = this.lsel == Some(pos);
 			let hovered_drop = dragging && ui.rect_contains_pointer(Rect::from_min_size(ui.cursor().min, cs.size));
-			let r = lineup_card(ui, &p, cs, faces.get(&nid).and_then(|t| t.as_ref()), &name, tag, selected, hovered_drop);
+			let r = lineup_card(ui, &p, cs, faces.get(&nid).and_then(|t| t.as_ref()), &card_name(&name, c, false), tag, selected, hovered_drop);
 			if r.drag_started() || r.dragged() {
 				drag_from = Some(pos);
 			}
@@ -1637,7 +1482,7 @@ impl App {
 					["in party", "reserve", "not in party"][zone as usize]
 				}
 			};
-			let z0 = zone(ui, "In party", "4 slots", &mut |ui| {
+			let z0 = zone(ui, "party", "In party", &mut |ui| {
 				for i in 0..save::PARTY_ACTIVE {
 					match list.get(i) {
 						Some(&c) => card_at(self, ui, LPos::Line(i), c, true, tag(c, 0)),
@@ -1659,7 +1504,7 @@ impl App {
 				}
 			};
 			let reserve = list.len().saturating_sub(save::PARTY_ACTIVE);
-			let z1 = zone(ui, "Reserve", &format!("{reserve} of 4"), &mut |ui| {
+			let z1 = zone(ui, "reserve", "Reserve", &mut |ui| {
 				for (i, &c) in list.iter().enumerate().skip(save::PARTY_ACTIVE) {
 					card_at(self, ui, LPos::Line(i), c, false, tag(c, 1));
 				}
@@ -1667,7 +1512,7 @@ impl App {
 					drop_slot(ui, "drag here, or select a card and click here", 1);
 				}
 			});
-			let z2 = zone(ui, "Can be added", "main cast and playable guests", &mut |ui| {
+			let z2 = zone(ui, "avail", "Can be added", &mut |ui| {
 				for (j, &c) in have.iter().enumerate() {
 					card_at(self, ui, LPos::Avail(j), c, false, tag(c, 2));
 				}
@@ -1680,7 +1525,6 @@ impl App {
 					}
 			}
 			ui.add_space(4.0);
-			ui.label(egui::RichText::new("Guests (KeA, Renne…) are added and removed by the story.").font(f_body(12.0)).color(p.muted));
 			ui.label(egui::RichText::new("⚠ The game loads models and animations per story chapter: a character who isn't in the party at this point may show up with someone else's model or none. Test on a new slot.").font(f_body(12.0)).color(p.warn));
 		}).middle_scroll(ui);
 		if act.is_none() {
@@ -1708,7 +1552,7 @@ impl App {
 							LPos::Avail(_) => "not in party",
 						}
 					};
-					lineup_ghost(ctx, &p, SMALL, pos, faces.get(&nid).and_then(|t| t.as_ref()), &self.who_name(nid), sub);
+					lineup_ghost(ctx, &p, SMALL, pos, faces.get(&nid).and_then(|t| t.as_ref()), &card_name(&self.who_name(nid), c, false), sub);
 				}
 		let Some((a, b)) = act else { return };
 		let mut new = list.clone();
@@ -1756,6 +1600,7 @@ impl App {
 		}
 		let icons = self.icons(ctx);
 		let notes_tex = self.note_icons(ctx);
+		let pages = self.pages_tex(ctx);
 		let atlas = self.mon_sel.and_then(|i| self.pics.pack(ctx, &format!("{}/mons/{i}.webp", g.dir), egui::TextureOptions::LINEAR, plain));
 		let d = self.data.as_ref().unwrap();
 		let journal: HashMap<String, [u8; 4]> = save::journal(g, d).into_iter().collect();
@@ -1769,7 +1614,7 @@ impl App {
 		let mut select: Option<Option<usize>> = None;
 		let mut fold: Option<String> = None;
 		{
-			ui.painter().rect_filled(left, 8, p.surface);
+			ui.painter().rect_filled(left, 5, p.surface);
 			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(left.shrink(8.0)));
 			egui::ScrollArea::vertical().id_salt(("mons", g.dir)).auto_shrink([false, false]).show(&mut c, |ui| {
 				let w = ui.available_width();
@@ -1792,7 +1637,7 @@ impl App {
 					row_border(ui.painter(), &p, r);
 					let tc = if known { p.text } else { p.muted };
 					ui.painter().text(Pos2::new(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, if open { "▾" } else { "▸" }, f_body(13.0), tc);
-					paint_icon(ui, "folder", Rect::from_center_size(Pos2::new(r.min.x + 32.0, r.center().y), Vec2::splat(15.0)), if known { p.gold } else { p.muted });
+					paint_icon(ui, folder_icon(done, list.len()), Rect::from_center_size(Pos2::new(r.min.x + 32.0, r.center().y), Vec2::splat(15.0)), if known { folder_gold(&p) } else { p.muted });
 					paint_text_clipped(ui, Rect::from_min_max(Pos2::new(r.min.x + 46.0, r.min.y), Pos2::new(r.max.x - 52.0, r.max.y)), if known { &area } else { "????" }, f_semi(13.5), tc, Align2::LEFT_CENTER);
 					ui.painter().text(Pos2::new(r.max.x - 10.0, r.center().y), Align2::RIGHT_CENTER, format!("{done}/{}", list.len()), f_body(12.0), if done == list.len() { p.ok_strong } else { p.muted });
 					if resp.clicked() {
@@ -1831,15 +1676,16 @@ impl App {
 		}
 		let mut rc = ui.new_child(egui::UiBuilder::new().max_rect(right));
 		match self.mon_sel.filter(|&i| i < self.mons.len()) {
-			None => self.mons_record(&mut rc, full_n),
+			None => self.mons_record(&mut rc, full_n, &pages),
 			Some(i) => {
 				let m = &self.mons[i];
 				let f = journal.get(&m.id).copied();
 				let diff = save::difficulty(g, self.data.as_ref().unwrap());
 				let card = MonCard { g, m, f, diff, atlas: atlas.as_ref(), icons: icons.as_ref(), notes: notes_tex.as_ref(), items: &self.items, item_of: &self.item_of };
 				let pick = &mut self.mon_diff;
-				rc.painter().rect(right, 10, p.surface, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 				let inner = right.shrink(3.0);
+				let fold = (inner.width() >= MonCard::NARROW).then(|| inner.min.x + 36.0 + 563.0 * (inner.width() * 0.42 / 566.0).min((inner.height() - 36.0) / 820.0).max(0.3));
+				notebook::paper(&rc, &pages, &p, right, 5, fold, 0.53);
 				let mut rc = rc.new_child(egui::UiBuilder::new().max_rect(inner));
 				rc.set_clip_rect(inner);
 				egui::ScrollArea::both().id_salt(("mcard", g.dir)).auto_shrink([false, false]).show(&mut rc, |ui| {
@@ -1875,13 +1721,13 @@ impl App {
 	/// Record page: battle counters (the same fields as General -> Combat Notebook); in Azure, "Information Recorded".
 	///
 	/// Страница Record: счётчики боёв (те же поля, что в «Общее» → Combat Notebook), в Azure — «Information Recorded».
-	fn mons_record(&mut self, ui: &mut egui::Ui, logged: usize) {
+	fn mons_record(&mut self, ui: &mut egui::Ui, logged: usize, pages: &Option<egui::TextureHandle>) {
 		let g = self.g;
 		let p = self.pal;
 		let total = self.mons.len();
 		let d = self.data.as_mut().unwrap();
 		let r = ui.max_rect();
-		ui.painter().rect(r, 10, p.surface, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+		notebook::paper(ui, pages, &p, r, 5, None, 0.5);
 		ui.painter().text(Pos2::new(r.min.x + 36.0, r.min.y + 40.0), Align2::LEFT_CENTER, "◆ Record ◆", f_semi(26.0), p.text);
 		let info = format!("Information Recorded {logged}/{total}");
 		let title_w = ui.fonts(|f| f.layout_no_wrap("◆ Record ◆".into(), f_semi(26.0), p.text).size().x);
@@ -1898,7 +1744,7 @@ impl App {
 				26.0
 			}
 		};
-		ui.painter().line_segment([Pos2::new(r.min.x + 36.0, r.min.y + 72.0 + top), Pos2::new(r.max.x - 36.0, r.min.y + 72.0 + top)], Stroke::new(1.0_f32, p.div));
+		page_rule(ui, (page_start(r.min.x, r.max.x), r.max.x - PAGE_PAD), r.min.y + 72.0 + top, Stroke::new(1.0_f32, p.div));
 		let m = if r.width() < 520.0 { 14.0 } else { 36.0 };
 		let cols = if (r.width() - 2.0 * m - 24.0) / 2.0 >= 240.0 { 2 } else { 1 };
 		let (gap, gap_v) = (24.0, if cols == 2 { 20.0 } else { 8.0 });
@@ -1925,7 +1771,7 @@ impl App {
 		let num_font = f_semi(if fw < 110.0 { 16.0 } else { 20.0 });
 		let mut row = |ui: &mut egui::Ui, b: Rect, k: usize| {
 			let (nm, off) = save::BATTLE_STATS[k];
-			ui.painter().rect_filled(b, 8, p.div2);
+			ui.painter().rect_filled(b, 5, p.div2);
 			let field = Rect::from_center_size(Pos2::new(b.max.x - 18.0 - fw / 2.0, b.center().y), Vec2::new(fw, (b.height() - 20.0).clamp(26.0, 44.0)));
 			let lay = ui.painter().layout(nm.to_string(), f_body(fsz), p.text, room);
 			ui.painter().galley(Pos2::new(b.min.x + pad, b.center().y - lay.size().y / 2.0), lay, p.text);
@@ -1990,7 +1836,7 @@ impl App {
 		let tbox = Rect::from_min_size(top.min, Vec2::new(tw, top.height()));
 		let cbox = Rect::from_min_max(Pos2::new(top.min.x + tw + 16.0, top.min.y), top.max);
 		for r in [tbox, cbox] {
-			pt.rect(r, 10, p.surface, Stroke::new(2.0_f32, p.div), StrokeKind::Inside);
+			pt.rect(r, 5, p.surface, Stroke::new(2.0_f32, p.div), StrokeKind::Inside);
 		}
 		let hov_id = egui::Id::new(("rec_hover", g.dir));
 		let hov: Option<usize> = ui.data(|x| x.get_temp(hov_id));
@@ -2000,7 +1846,7 @@ impl App {
 		let done = self.records.iter().filter(|r| save::record_done(g, d, r.pos)).count();
 		let pts: u32 = self.records.iter().filter(|r| save::record_done(g, d, r.pos)).map(|r| r.pts).sum();
 		pt.text(cbox.center(), Align2::CENTER_CENTER, format!("{done}/{}  {pts}pt", self.records.len()), f_body(24.0), p.text);
-		pt.rect(grid, 10, p.surface, Stroke::new(2.0_f32, p.div), StrokeKind::Inside);
+		pt.rect(grid, 5, p.surface, Stroke::new(2.0_f32, p.div), StrokeKind::Inside);
 		let mut c = ui.new_child(egui::UiBuilder::new().max_rect(grid.shrink(14.0)));
 		egui::ScrollArea::vertical().id_salt(("rec", g.dir)).auto_shrink([false, false]).show(&mut c, |ui| {
 			let w = ui.available_width();
@@ -2020,9 +1866,9 @@ impl App {
 							ui.painter().image(t.id(), ir, uv, if resp.hovered() { Color32::WHITE } else { Color32::from_gray(232) });
 						}
 						if i == sel {
-							ui.painter().rect_stroke(ir.expand(5.0), 4, Stroke::new(4.0_f32, p.accent), StrokeKind::Outside);
+							ui.painter().rect_stroke(ir.expand(5.0), 5, Stroke::new(4.0_f32, p.accent), StrokeKind::Outside);
 						} else if resp.hovered() {
-							ui.painter().rect_stroke(ir.expand(4.0), 4, Stroke::new(1.5_f32, p.muted), StrokeKind::Outside);
+							ui.painter().rect_stroke(ir.expand(4.0), 5, Stroke::new(1.5_f32, p.muted), StrokeKind::Outside);
 						}
 						if resp.hovered() {
 							hov_now = Some(i);
@@ -2043,7 +1889,7 @@ impl App {
 			ctx.request_repaint();
 		}
 		let pt = ui.painter();
-		pt.rect(foot, 10, p.surface, Stroke::new(2.0_f32, p.div), StrokeKind::Inside);
+		pt.rect(foot, 5, p.surface, Stroke::new(2.0_f32, p.div), StrokeKind::Inside);
 		let mut desc_w = foot.width() - 44.0;
 		pt.text(Pos2::new(foot.min.x + 22.0, foot.min.y + 72.0), Align2::LEFT_CENTER, format!("{}pt", r0.pts), f_body(22.0), p.text);
 		if let Some(&(_, k)) = n.bond_rec.iter().find(|b| b.0 == r0.rid) {
@@ -2115,7 +1961,7 @@ impl App {
 		let atlas = self.icons(ctx);
 		let tabs: Vec<&str> = save::TABS.iter().map(|t| t.0).collect();
 		let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(ui.max_rect().min, Vec2::new(ui.max_rect().width(), 32.0))));
-		segmented(&mut r, &p, "itab", &tabs, &mut self.item_tab, None, 32.0, 8, f_body(12.0), &[]);
+		segmented(&mut r, &p, "itab", &tabs, &mut self.item_tab, None, 32.0, 5, f_body(12.0), &[]);
 		ui.add_space(42.0);
 		ui.horizontal(|ui| {
 			search_box(ui, &p, "item_search", &mut self.search, "Search by name", 260.0, 28.0, p.surface);
@@ -2164,19 +2010,12 @@ impl App {
 				None => groups.push((key, title, icon, vec![it])),
 			}
 		}
-		let mut set_all = None;
-		ui.horizontal(|ui| {
-			ui.label(egui::RichText::new("Set value:").font(f_body(13.0)).color(p.muted));
-			for n in [0u32, 1, 99] {
-				if small_button(ui, &p, &format!("All “{n}”"), None, 26.0, !groups.is_empty(), p.text).clicked() {
-					set_all = Some(n);
-				}
-			}
-		});
+		let set_all = set_all_buttons(ui, &p, &[0, 1, ALL_MAX], !groups.is_empty());
 		if let Some(n) = set_all {
 			for gr in &groups {
 				for it in &gr.3 {
-					save::set_item_count(g, d, it.id, n.min(it.max));
+					let v = set_all_value(n, it.max, save::item_count(g, d, it.id));
+					save::set_item_count(g, d, it.id, v);
 				}
 			}
 		}
@@ -2186,11 +2025,12 @@ impl App {
 		let item = |ui: &mut egui::Ui, d: &mut Vec<u8>, it: &save::Item| {
 			let (rect, _) = ui.allocate_exact_size(Vec2::new(cell_w - 8.0, 30.0), Sense::hover());
 			let fill = if p.dark { p.surface } else { Color32::from_black_alpha(14) };
-			ui.painter().rect_filled(rect, 6, fill);
+			ui.painter().rect_filled(rect, 5, fill);
 			let field = Rect::from_min_max(Pos2::new(rect.max.x - 46.0, rect.min.y), rect.max).shrink(1.0);
 			let mut n = save::item_count(g, d, it.id);
 			let mut fc = ui.new_child(egui::UiBuilder::new().max_rect(field));
 			{
+				fc.style_mut().visuals.selection.stroke = Stroke::NONE;
 				let v = &mut fc.style_mut().visuals.widgets;
 				for w in [&mut v.inactive, &mut v.hovered, &mut v.active, &mut v.open] {
 					w.bg_stroke = Stroke::NONE;
@@ -2202,7 +2042,7 @@ impl App {
 				save::set_item_count(g, d, it.id, n);
 			}
 			ui.painter().line_segment([Pos2::new(field.min.x, rect.min.y), Pos2::new(field.min.x, rect.max.y)], Stroke::new(1.0_f32, p.div));
-			ui.painter().rect_stroke(rect, 6, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+			ui.painter().rect_stroke(rect, 5, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 			let inner = rect.shrink2(Vec2::new(6.0, 0.0));
 			let icon_r = Rect::from_min_size(Pos2::new(inner.min.x, inner.center().y - 12.0), Vec2::splat(24.0));
 			if let (Some(t), Some(cell)) = (&atlas, it.icon()) {
@@ -2350,8 +2190,295 @@ fn editor_icon() -> egui::IconData {
 	}
 }
 
+fn cli_slug(s: &str) -> String {
+	let mut o = String::new();
+	for c in s.to_lowercase().chars() {
+		if c.is_alphanumeric() {
+			o.push(c);
+		} else if !o.ends_with('_') {
+			o.push('_');
+		}
+	}
+	o.trim_matches('_').to_string()
+}
+
+fn cli_title(t: &str) -> Option<usize> {
+	match t.to_lowercase().replace(['-', ' ', '_'], "").as_str() {
+		"zero" | "trailsfromzero" | "ao0" => Some(0),
+		"azure" | "trailstoazure" | "ao" => Some(1),
+		_ => None,
+	}
+}
+
+/// The window's fields by tab: General (notebook), Party, Items, Combat (journal and battle records), System Record, Fishing.
+///
+/// Поля окна по вкладкам: General (блокнот), Party, Items, Combat (журнал и записи боёв), System Record, Fishing.
+fn cli_fields(game: usize, d0: &[u8]) -> Vec<save_cli::Field> {
+	use save_cli::{Field, hms, join, list_u32, num, parse_hms, pick, yes, yn};
+	use std::rc::Rc;
+	let g = profile(game);
+	let table = |f: &str| kiseki_tool::pack::get(&format!("{}/{f}", g.dir)).unwrap_or_default();
+	let items = save::items(&[&table("t_item._dt"), &table("t_item2._dt")], &[&table("t_ittxt._dt"), &table("t_ittxt2._dt")], &table("t_quartz._dt"), game == 1);
+	let names = save::names(&table("t_name._dt"));
+	let mons = Rc::new(save::mons(std::str::from_utf8(&table("mons.tsv")).unwrap_or("")));
+	let records = save::records(&table("t_record._dt"));
+	let fishes = fish::fishes(std::str::from_utf8(&table("fish.tsv")).unwrap_or(""));
+	let item_name = |id: u32| items.iter().find(|x| x.id == id).map(|x| x.name.clone()).unwrap_or_else(|| format!("#{id}"));
+	let mut v = Vec::new();
+	const GEN: &str = "General";
+	v.push(Field::ro(GEN, "rank", "Detective Rank (by DP)", move |d| g.ranks.get(save::rank_of_dp(g, save::u32_at(d, g.dp)) as usize).map_or("?", |r| r.0).to_string()));
+	v.push(Field::rw(GEN, "dp", "DP (sets the rank as well)", move |d| save::u32_at(d, g.dp).to_string(), move |d, s| {
+		let top = g.ranks.last().map_or(99_999, |r| r.1).max(save::u32_at(d, g.dp));
+		save::set_dp(g, d, num(s, 0, top as u64)? as u32);
+		Ok(())
+	}));
+	for (text, at) in [("Mira", g.mira), ("Tokens", g.tokens)] {
+		v.push(Field::rw(GEN, cli_slug(text), format!("{text} (0…9999999)"), move |d| save::u32_at(d, at).to_string(), move |d, s| {
+			save::set_u32(d, at, num(s, 0, 9_999_999)? as u32);
+			Ok(())
+		}));
+	}
+	v.push(Field::rw(GEN, "ng_plus", "New Game+ (1 / 0)", move |d| yn(save::ng_plus(g, d)), move |d, s| {
+		save::set_ng_plus(g, d, yes(s)?);
+		Ok(())
+	}));
+	v.push(Field::rw(GEN, "difficulty", "Difficulty (Easy, Normal, Hard, Nightmare)", move |d| { let x = save::difficulty(g, d); save::DIFFICULTY.iter().find(|y| y.0 == x).map_or_else(|| format!("? ({x})"), |y| y.1.to_string()) }, move |d, s| {
+		save::set_difficulty(g, d, pick(s, &save::DIFFICULTY)?);
+		Ok(())
+	}));
+	v.push(Field::rw(GEN, "playtime", "Playtime, H:MM:SS (up to 9999:59:59)", move |d| hms(save::u32_at(d, g.time) as u64), move |d, s| {
+		save::set_u32(d, g.time, parse_hms(s, 9_999)? as u32);
+		Ok(())
+	}));
+	for (k, nm) in SEPITH.iter().enumerate() {
+		let o = g.sepith + k * 4;
+		v.push(Field::rw(GEN, format!("sepith.{}", cli_slug(nm)), format!("{nm} (0…99999)"), move |d| save::u32_at(d, o).to_string(), move |d, s| {
+			save::set_u32(d, o, num(s, 0, 99_999)? as u32);
+			Ok(())
+		}));
+	}
+	const PARTY: &str = "Party";
+	let chr = |k: usize| names.get(&save::record_name(g, d0, k)).cloned().filter(|n| !n.is_empty()).unwrap_or_else(|| format!("#{k}"));
+	let can: Vec<String> = g.playable.iter().map(|&k| format!("{k} {}", chr(k))).collect();
+	v.push(Field::rw(PARTY, "lineup", format!("party in order, comma-separated numbers (the first {} are in battle, {} at most); can be: {}", save::PARTY_ACTIVE, save::PARTY, can.join(", ")), move |d| join(&save::party(g, d)), move |d, s| {
+		let ids = list_u32(s)?;
+		let cur = save::party(g, d);
+		if ids.is_empty() || ids.len() > save::PARTY {
+			return Err(format!("from 1 to {} numbers are needed", save::PARTY));
+		}
+		for (k, &c) in ids.iter().enumerate() {
+			if ids[..k].contains(&c) {
+				return Err(format!("{c} is listed twice"));
+			}
+			if !cur.contains(&c) && !g.playable.contains(&(c as usize)) {
+				return Err(format!("{c} — the window doesn't let you add this character"));
+			}
+		}
+		let added: Vec<u32> = ids.iter().copied().filter(|c| (*c as usize) < save::CHARS && !cur.contains(c) && save::u16_at(d, save::chr_at(g, *c as usize) + field::LEVEL) == 0).collect();
+		save::set_party(g, d, &ids);
+		let lv = save::u16_at(d, save::chr_at(g, 0) + field::LEVEL).max(1);
+		for c in added {
+			save::set_u16(d, save::chr_at(g, c as usize) + field::LEVEL, lv);
+		}
+		Ok(())
+	}));
+	for k in 0..save::CHARS {
+		v.push(Field::ro(PARTY, format!("char.{k}.level"), format!("{}: LV (0 — hasn't joined yet)", chr(k)), move |d| save::u16_at(d, save::chr_at(g, k) + field::LEVEL).to_string()));
+	}
+	const ITEMS: &str = "Items";
+	let mut tabs: Vec<Vec<(u32, u32)>> = vec![Vec::new(); save::TABS.len()];
+	let mut all: Vec<(u32, u32)> = Vec::new();
+	for it in &items {
+		let (id, max) = (it.id, it.max);
+		if let Some(t) = save::tab_of(it) {
+			tabs[t].push((id, max));
+			all.push((id, max));
+		}
+		v.push(Field::rw(ITEMS, format!("item.{id}"), format!("{} (0…{max})", it.name), move |d| save::item_count(g, d, id).to_string(), move |d, s| {
+			save::set_item_count(g, d, id, num(s, 0, max as u64)? as u32);
+			Ok(())
+		}));
+	}
+	for (t, ids) in std::iter::once(("all".to_string(), all)).chain(save::TABS.iter().enumerate().map(|(t, x)| (cli_slug(x.0), std::mem::take(&mut tabs[t])))) {
+		let key = if t == "all" { "items.all".to_string() } else { format!("items.{t}.all") };
+		v.push(Field::act(ITEMS, key, format!("“All N” — {} (a number or max — each item's limit)", if t == "all" { "all items".to_string() } else { format!("the {t} tab") }), move |d, s| {
+			let n = all_value(s, 9_999)?;
+			for &(id, max) in &ids {
+				let v = set_all_value(n, max, save::item_count(g, d, id));
+				save::set_item_count(g, d, id, v);
+			}
+			Ok(())
+		}));
+	}
+	const COMBAT: &str = "Combat";
+	for (nm, off) in save::BATTLE_STATS {
+		let at = g.battle + off;
+		v.push(Field::rw(COMBAT, format!("record.{}", cli_slug(nm)), format!("{nm} (0…65535)"), move |d| save::u16_at(d, at).to_string(), move |d, s| {
+			save::set_u16(d, at, num(s, 0, 65_535)? as u32);
+			Ok(())
+		}));
+	}
+	let log = {
+		let mons = mons.clone();
+		Rc::new(move |d: &mut Vec<u8>, i: usize, on: bool| -> Result<(), String> {
+			let m = &mons[i];
+			let f = save::journal(g, d).into_iter().find(|(id, _)| *id == m.id).map(|(_, f)| f);
+			if on && f.is_none() && save::journal(g, d).len() >= save::journal_cap(g) {
+				return Err("the notebook is full".into());
+			}
+			if on != f.is_some_and(save::journal_full) || (!on && f.is_some()) {
+				save::set_journal(g, d, m, on);
+			}
+			Ok(())
+		})
+	};
+	for (i, m) in mons.iter().enumerate() {
+		let (id, f) = (m.id.clone(), log.clone());
+		v.push(Field::rw(COMBAT, format!("enemy.{}", m.id), format!("{} — {} (1 — fully logged, 0 — not; partial — partly)", m.name, m.area), move |d| match save::journal(g, d).into_iter().find(|(x, _)| *x == id) {
+			Some((_, fl)) if save::journal_full(fl) => "1".into(),
+			Some(_) => "partial".into(),
+			None => "0".into(),
+		}, move |d, s| f(d, i, yes(s)?)));
+	}
+	{
+		let (f, n) = (log.clone(), mons.len());
+		v.push(Field::act(COMBAT, "enemies.all", "all enemies: 1 — log fully, 0 — remove", move |d, s| {
+			let on = yes(s)?;
+			(0..n).try_for_each(|i| f(d, i, on))
+		}));
+	}
+	const REC: &str = "System Record";
+	for r in &records {
+		let pos = r.pos;
+		v.push(Field::rw(REC, format!("rec.{}", r.rid), format!("{} (1 — obtained, 0 — not)", save::strip_codes(&r.name)), move |d| yn(save::record_done(g, d, pos)), move |d, s| {
+			save::set_record_done(g, d, pos, yes(s)?);
+			Ok(())
+		}));
+	}
+	for (k, (nm, _)) in save::notes(g).bond_chr.iter().enumerate() {
+		let max = save::bond_max(g, k);
+		v.push(Field::rw(REC, format!("bond.{}", cli_slug(nm)), format!("Bond with {nm}: points (0…{max}; points earned in the game above the limit are kept)"), move |d| save::bond(g, d, k).to_string(), move |d, s| {
+			let top = max.max(save::bond(g, d, k));
+			save::set_bond(g, d, k, num(s, 0, top as u64)? as u32);
+			Ok(())
+		}));
+	}
+	const FISH: &str = "Fishing";
+	let fishes = Rc::new(fishes);
+	for (i, x) in fishes.iter().enumerate() {
+		let nm = item_name(x.item);
+		let (f1, f2, f3) = (fishes.clone(), fishes.clone(), fishes.clone());
+		v.push(Field::rw(FISH, format!("fish.{}.caught", x.idx), format!("{nm} (1 — caught, 0 — not)"), {
+			let f = fishes.clone();
+			move |d| yn(fish::rec(g, d, &f[i]).caught > 0)
+		}, move |d, s| {
+			fish::mark(g, d, &f1[i], yes(s)?);
+			Ok(())
+		}));
+		v.push(Field::rw(FISH, format!("fish.{}.record", x.idx), format!("{nm}: record ({}…{})", x.min, x.max), {
+			let f = fishes.clone();
+			move |d| fish::rec(g, d, &f[i]).record.to_string()
+		}, move |d, s| {
+			let f = &f2[i];
+			fish::set_record(g, d, f, num(s, f.min as u64, f.max as u64)? as u32);
+			Ok(())
+		}));
+		v.push(Field::rw(FISH, format!("fish.{}.count", x.idx), format!("{nm}: times caught (0 — not caught)"), {
+			let f = fishes.clone();
+			move |d| fish::rec(g, d, &f[i]).caught.to_string()
+		}, move |d, s| {
+			fish::set_caught(g, d, &f3[i], num(s, 0, 9_999)? as u32);
+			Ok(())
+		}));
+	}
+	{
+		let (f, n) = (fishes.clone(), fishes.len());
+		v.push(Field::act(FISH, "fish.all", "all fish: 1 — catch, 0 — remove", move |d, s| {
+			let on = yes(s)?;
+			(0..n).for_each(|i| fish::mark(g, d, &f[i], on));
+			Ok(())
+		}));
+	}
+	for (k, m) in fish::medals(g).iter().enumerate() {
+		v.push(Field::rw(FISH, format!("medal.{k}"), format!("medal: {} (1 — yes, 0 — no)", item_name(m.item)), move |d| yn(fish::has_medal(d, &fish::medals(g)[k])), move |d, s| {
+			fish::set_medal(g, d, &fish::medals(g)[k], yes(s)?);
+			Ok(())
+		}));
+	}
+	v
+}
+
+fn cli_editor(args: &[String]) -> Option<i32> {
+	let file = |p: &Path| if p.is_dir() { p.join("savedata.dat") } else { p.to_path_buf() };
+	let open = |path: &Path, title: Option<&str>| -> Result<save_cli::Slot, String> {
+		let d = match title {
+			Some(t) => save::read_for(profile(cli_title(t).ok_or_else(|| format!("--title {t}: zero or azure is needed"))?), &file(path))?,
+			None => save::read(&file(path))?,
+		};
+		let game = usize::from(d.len() == save::AZURE.size);
+		let g = profile(game);
+		let head = vec![format!("time {} · difficulty {} · party {}", save_cli::hms(save::u32_at(&d, g.time) as u64), save::DIFFICULTY.iter().find(|x| x.0 == save::difficulty(g, &d)).map_or("?", |x| x.1), save_cli::join(&save::party(g, &d)))];
+		let fields = cli_fields(game, &d);
+		Ok(save_cli::Slot { game: GAMES[game].1.into(), data: d, head, fields })
+	};
+	let list = |dir: Option<&Path>, title: Option<&str>| -> Result<Vec<String>, String> {
+		let root = match (dir, title) {
+			(Some(d), _) => d.to_path_buf(),
+			(None, Some(t)) => PathBuf::from(default_dir(cli_title(t).ok_or_else(|| format!("--title {t}: zero or azure is needed"))?)),
+			(None, None) => return Err("a save folder or --title zero / azure is needed".into()),
+		};
+		Ok(read_slots(&root).iter().map(|s| format!("{}\t{}\t{}\t{}\t{}\t{}", s.name, s.playtime, s.title, s.difficulty, s.sub, s.when)).collect())
+	};
+	let write = |from: &Path, to: &Path, d: &[u8], _: Option<&str>| -> Result<String, String> {
+		if !to.is_dir() && to.extension().is_some() && to.file_name().is_none_or(|n| !n.eq_ignore_ascii_case("savedata.dat")) {
+			let backup = if to.is_file() {
+				let b = kiseki_tool::backup::path(&exe_dir().join("Backups"), GAMES[usize::from(d.len() == save::AZURE.size)].1, &to.file_stem().unwrap_or_default().to_string_lossy(), ".dat");
+				b.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::copy(to, &b)).map_err(|e| format!("the backup copy could not be made — nothing was written: {e}"))?;
+				b.display().to_string()
+			} else {
+				String::new()
+			};
+			save::write(to, &mut d.to_vec())?;
+			return Ok(backup);
+		}
+		let dir_of = |p: &Path| if p.is_dir() || p.extension().is_none() { p.to_path_buf() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() };
+		let (from_dir, to_dir) = (dir_of(from), dir_of(to));
+		let name = to_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+		let backup = if to_dir.join("savedata.dat").is_file() {
+			let b = kiseki_tool::backup::path(&exe_dir().join("Backups"), GAMES[usize::from(d.len() == save::AZURE.size)].1, &name, "");
+			copy_dir(&to_dir, &b).map_err(|e| format!("the backup copy could not be made — nothing was written: {e}"))?;
+			b.display().to_string()
+		} else {
+			String::new()
+		};
+		std::fs::create_dir_all(&to_dir).map_err(|e| e.to_string())?;
+		let mut d = d.to_vec();
+		save::write(&to_dir.join("savedata.dat"), &mut d)?;
+		if to_dir != from_dir {
+			for f in ["info.txt", "icon0.png", "messagelog.dat"] {
+				if from_dir.join(f).is_file() {
+					std::fs::copy(from_dir.join(f), to_dir.join(f)).map_err(|e| e.to_string())?;
+				}
+			}
+		}
+		Ok(backup)
+	};
+	let ed = save_cli::Editor { prog: "Crossbell-SaveEditor", games: "Trails from Zero, Trails to Azure", titles: "zero, azure", open: &open, list: &list, write: &write };
+	save_cli::run(&ed, args)
+}
+
 fn main() {
 	kiseki_tool::crash::install("Crossbell-SaveEditor", env!("VER_CROSSBELLSAVEEDITOR"));
+	let args: Vec<String> = std::env::args().skip(1).collect();
+	if !args.is_empty() {
+		cli_common::attach_console();
+		if let Some(code) = cli_editor(&args) {
+			std::process::exit(code);
+		}
+		eprintln!("unknown command {}\n", args[0]);
+		cli_editor(&["help".to_string()]);
+		std::process::exit(2);
+	}
 	let opts = eframe::NativeOptions {
 		viewport: egui::ViewportBuilder::default().with_title(TITLE).with_inner_size([1360.0, 780.0]).with_min_inner_size([960.0, 560.0]).with_icon(editor_icon()),
 		centered: true,

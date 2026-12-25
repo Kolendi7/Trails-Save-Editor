@@ -107,6 +107,9 @@ pub fn picker_card(ui: &Ui, p: &Pal, r: Rect, art_h: f32, c: &PickCard, hovered:
 				Rect::from_min_max(Pos2::new((1.0 - w) / 2.0, 0.0), Pos2::new((1.0 + w) / 2.0, 1.0))
 			};
 			egui::Image::new(t).uv(uv).corner_radius(top).paint_at(ui, ar);
+			if !c.ready {
+				pt.rect_filled(ar, top, p.bg.gamma_multiply(0.6));
+			}
 		}
 		None => {
 			pt.rect_filled(ar, top, p.log);
@@ -147,10 +150,9 @@ fn paint_arrow_right(pt: &egui::Painter, c: Pos2, col: Color32) {
 	pt.line_segment([c + Vec2::new(1.5, 4.5), c + Vec2::new(6.0, 0.0)], s);
 }
 
-pub fn value_cell(ui: &mut Ui, w: f32, text: egui::RichText) -> Response {
-	ui.add_sized([w, 26.0], egui::Label::new(text))
-}
-
+/// Text of the game selection screen over the blurred cover: no backing; a soft halo of the background colour around the letters keeps it readable; the text's left edge is exactly `pos.x`.
+///
+/// Текст экрана выбора игры на размытой обложке: без подложки, читаемость — мягкий ореол цвета фона вокруг букв; левый край текста — ровно `pos.x`.
 pub fn plate_text(ui: &Ui, p: &Pal, pos: Pos2, text: &str, font: egui::FontId, color: Color32) {
 	let painter = ui.painter();
 	for (r, a) in [(2.0_f32, 0.22_f32), (1.0, 0.45)] {
@@ -181,22 +183,24 @@ fn picker_image(ui: &Ui, rect: Rect, tex: &egui::TextureHandle, t: f32) {
 	ui.painter().image(tex.id(), rect, uv, Color32::from_rgba_unmultiplied(255, 255, 255, a));
 }
 
-pub fn unique_path(p: PathBuf) -> PathBuf {
-	if !p.exists() {
-		return p;
-	}
-	let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-	(2..).map(|k| p.with_file_name(format!("{name}_{k}"))).find(|q| !q.exists()).unwrap_or(p)
-}
-
 pub fn set_ui_en(_en: bool) {}
 
+/// Text that is built anew each time it is shown: after a language change it becomes the new language by itself.
+///
+/// Надпись, которая собирается заново при каждом показе: после смены языка окна она сама станет на новом языке.
 pub type LangText = std::rc::Rc<dyn Fn() -> String>;
 
+/// Wrap the building of a text in LangText.
+///
+/// Обернуть сборку надписи в LangText.
 pub fn lang_text(f: impl Fn() -> String + 'static) -> LangText {
 	std::rc::Rc::new(f)
 }
 
+/// A status line built through LangText: after a language change it is written again unless another message has replaced it.
+///
+/// Строка состояния, собранная через LangText: после смены языка окна переписывается заново,
+/// если её с тех пор не сменило другое сообщение.
 pub fn relive(status: &mut String, live: &mut Option<(String, LangText)>) {
 	let Some((was, f)) = live.as_mut() else { return };
 	if status != was {
@@ -209,9 +213,6 @@ pub fn relive(status: &mut String, live: &mut Option<(String, LangText)>) {
 		*was = now;
 	}
 }
-
-
-
 
 pub struct Settings {
 	map: BTreeMap<String, String>,
@@ -235,9 +236,6 @@ impl Settings {
 	pub fn get(&self, k: &str) -> Option<&str> {
 		self.map.get(k).map(|s| s.as_str())
 	}
-	pub fn get_or<'a>(&'a self, k: &str, d: &'a str) -> &'a str {
-		self.get(k).unwrap_or(d)
-	}
 	pub fn set(&mut self, k: &str, v: &str) {
 		self.map.insert(k.to_string(), v.to_string());
 	}
@@ -253,115 +251,6 @@ impl Settings {
 
 pub fn exe_dir() -> PathBuf {
 	std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
-}
-
-pub fn inside(a: &std::path::Path, b: &std::path::Path) -> bool {
-	if a.as_os_str().is_empty() || b.as_os_str().is_empty() {
-		return false;
-	}
-	let norm = |p: &std::path::Path| {
-		let p = std::fs::canonicalize(p).unwrap_or_else(|_| std::path::absolute(p).unwrap_or(p.to_path_buf()));
-		p.to_string_lossy().trim_start_matches(r"\\?\").replace('/', "\\").trim_end_matches('\\').to_lowercase()
-	};
-	let (a, b) = (norm(a), norm(b));
-	a == b || a.starts_with(&format!("{b}\\"))
-}
-
-pub struct DirCheck<'a> {
-	pub game_dir: &'a std::path::Path,
-	pub proj: &'a std::path::Path,
-	pub out: Option<&'a std::path::Path>,
-	pub games: &'a [&'a str],
-	pub game: usize,
-	pub proj_game: Option<usize>,
-	pub word_game: &'a dyn Fn(&str) -> Option<usize>,
-}
-
-pub fn games_in_path(p: &std::path::Path, word_game: &dyn Fn(&str) -> Option<usize>) -> Vec<usize> {
-	let mut out = Vec::new();
-	for c in p.components() {
-		let name = c.as_os_str().to_string_lossy().to_lowercase();
-		let w: Vec<&str> = name.split(|ch: char| !ch.is_alphanumeric()).filter(|x| !x.is_empty()).collect();
-		let mut i = 0;
-		while i < w.len() {
-			let mut step = 1;
-			for n in (1..=3).rev() {
-				if i + n <= w.len()
-					&& let Some(g) = word_game(&w[i..i + n].concat())
-				{
-					if !out.contains(&g) {
-						out.push(g);
-					}
-					step = n;
-					break;
-				}
-			}
-			i += step;
-		}
-	}
-	out
-}
-
-pub fn dirs_forbidden(c: &DirCheck) -> Option<String> {
-	if inside(c.proj, c.game_dir) {
-		return Some(format!(
-			"{}\n{}\n\n{}",
-			"The editing folder is inside the game folder:",
-			c.proj.display(),
-			"Choose another folder: decompiling writes thousands of files there."
-		));
-	}
-	if let Some(out) = c.out
-		&& (inside(out, c.proj) || inside(c.proj, out))
-	{
-		return Some(format!(
-			"{}\n{}\n{}",
-			"The build folder and the editing folder must not be the same or inside each other:",
-			out.display(),
-			c.proj.display()
-		));
-	}
-	None
-}
-
-pub fn dirs_suspicious(c: &DirCheck) -> Option<String> {
-	let name = |i: usize| c.games.get(i).copied().unwrap_or("?");
-	let mut why: Vec<String> = Vec::new();
-	if let Some(pg) = c.proj_game.filter(|&g| g != c.game) {
-		why.push(format!("The editing folder is a project of {}, but {} is selected:\n{}", name(pg), name(c.game), c.proj.display()));
-	}
-	let mut dirs = vec![("for editing", c.proj)];
-	if let Some(o) = c.out {
-		dirs.push(("for the build", o));
-	}
-	for (what, d) in dirs {
-		let found = games_in_path(d, c.word_game);
-		if found.contains(&c.game) || why.iter().any(|w| w.ends_with(&d.display().to_string())) {
-			continue;
-		}
-		if let Some(&other) = found.first() {
-			why.push(format!("The path of the folder {what} is for {}, but {} is selected:\n{}", name(other), name(c.game), d.display()));
-		}
-	}
-	if let Some(o) = c.out
-		&& let Some(old) = other_version_dir(o)
-	{
-		why.push(format!("The build folder is inside another version of the program ({old}):\n{}", o.display()));
-	}
-	if why.is_empty() { None } else { Some(why.join("\n\n")) }
-}
-
-pub fn other_version_dir(p: &std::path::Path) -> Option<String> {
-	let me = exe_dir().file_name()?.to_string_lossy().to_lowercase();
-	let (base, ver) = me.rsplit_once('_')?;
-	if base.is_empty() || !ver.starts_with(|c: char| c.is_ascii_digit()) {
-		return None;
-	}
-	let pre = format!("{base}_");
-	p.ancestors().filter_map(|a| a.file_name()).map(|n| n.to_string_lossy().to_string()).find(|n| {
-		let l = n.to_lowercase();
-		l.starts_with(&pre) && l != me
-	})
 }
 
 #[derive(Clone, Copy)]
@@ -458,10 +347,21 @@ impl Pal {
 	}
 }
 
+/// Common egui visuals for the palette. The scroll bar's track is noticeably darker (lighter in the dark theme) than the window and the lists.
+///
+/// Общие визуальные настройки egui под палитру.
+/// Цвет дорожки полосы прокрутки — заметно темнее (в тёмной теме светлее) и фона окна, и списков.
 pub fn scroll_track(p: &Pal) -> Color32 {
 	over(p.text, p.surface, if p.dark { 0.12 } else { 0.14 })
 }
 
+/// The smallest window size is never larger than the screen (with Windows scaling of 125/150 % on 1280x720 there is less room than the
+/// minimum, and the window couldn't be made to fit). The screen is known after the first frame: the minimum is cut to 94 % of its width
+/// and its height without 72 points (taskbar, title); a window larger than the screen is made smaller.
+///
+/// Наименьший размер окна — не больше экрана (при масштабе Windows 125/150 % на 1280×720 места меньше заданного минимума, и окно
+/// нельзя было уменьшить до экрана). Экран известен после первого кадра: минимум урезается до 94 % ширины и экрана без 72 точек
+/// (панель задач, заголовок); окно больше экрана — уменьшается.
 pub fn fit_min_size(ctx: &egui::Context, min: [f32; 2]) {
 	let id = egui::Id::new("fit_min_size");
 	if ctx.data(|d| d.get_temp::<bool>(id)).is_some() {
@@ -482,6 +382,9 @@ pub fn fit_min_size(ctx: &egui::Context, min: [f32; 2]) {
 	}
 }
 
+/// Smooth theme change (260 ms, ease): the colours flow from the old palette to the new one. The state is in egui's memory, the program keeps only the `dark` flag of its palette.
+///
+/// Плавная смена темы (260 мс, ease): цвета перетекают от прежней палитры к новой. Состояние — в памяти egui, программа хранит только флаг `dark` своей палитры.
 #[derive(Clone, Copy)]
 struct ThemeAnim {
 	dark: bool,
@@ -521,6 +424,10 @@ fn pal_mix(a: &Pal, b: &Pal, t: f32) -> Pal {
 	}
 }
 
+/// Call it at the start of each frame: `pal` is the program's palette, its `dark` flag is the target. During the change, `pal` gets the in-between palette and egui is set up for it.
+///
+/// Вызывать в начале каждого кадра: `pal` — палитра программы; её флаг `dark` — цель. Пока идёт смена, в `pal`
+/// кладётся промежуточная палитра и под неё настраивается egui.
 pub fn theme_frame(ctx: &egui::Context, pal: &mut Pal) {
 	let id = egui::Id::new("theme_anim");
 	let now = ctx.input(|i| i.time);
@@ -538,6 +445,7 @@ pub fn theme_frame(ctx: &egui::Context, pal: &mut Pal) {
 	}
 	*pal = st.shown;
 	ctx.data_mut(|d| d.insert_temp(id, st));
+	resize_grip(ctx, pal);
 	if was_running {
 		apply_visuals_now(ctx, pal);
 		if t < 1.0 {
@@ -546,6 +454,24 @@ pub fn theme_frame(ctx: &egui::Context, pal: &mut Pal) {
 	}
 }
 
+/// Corner grip at the bottom right edge of the window, dots in a triangle as in Windows: the window can be resized there. Drawn on top of everything, it doesn't catch clicks.
+///
+/// Уголок у правого нижнего края окна — точки треугольником, как в Windows: окно можно растянуть за край. Рисуется поверх всего, щелчки не ловит.
+pub fn resize_grip(ctx: &egui::Context, p: &Pal) {
+	let r = ctx.screen_rect();
+	let pt = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("resize_grip")));
+	let base = r.max - Vec2::splat(5.0);
+	for i in 0..3 {
+		for j in 0..3 - i {
+			pt.circle_filled(base - Vec2::new(i as f32 * 4.0, j as f32 * 4.0), 1.1, p.muted);
+		}
+	}
+}
+
+/// Set egui up for the palette. If the program calls `theme_frame`, the theme changes smoothly: here egui stays with the in-between palette and `theme_frame` carries it on.
+///
+/// Настроить egui под палитру. Если программа вызывает `theme_frame`, смена темы идёт плавно: здесь egui остаётся
+/// на текущей промежуточной палитре, а дальше её ведёт `theme_frame`.
 pub fn apply_visuals(ctx: &egui::Context, p: &Pal) {
 	if let Some(st) = ctx.data(|d| d.get_temp::<ThemeAnim>(egui::Id::new("theme_anim"))) {
 		apply_visuals_now(ctx, &st.shown);
@@ -562,14 +488,14 @@ fn apply_visuals_now(ctx: &egui::Context, p: &Pal) {
 	v.extreme_bg_color = scroll_track(p);
 	v.faint_bg_color = p.div2;
 	v.window_stroke = Stroke::new(1.0_f32, p.div);
-	v.window_corner_radius = CornerRadius::same(10);
-	v.menu_corner_radius = CornerRadius::same(10);
+	v.window_corner_radius = CornerRadius::same(round(10));
+	v.menu_corner_radius = CornerRadius::same(round(10));
 	v.selection.bg_fill = p.hit;
 	v.selection.stroke = Stroke::new(1.0_f32, p.text);
 	v.hyperlink_color = p.accent;
 	v.text_cursor.stroke = Stroke::new(1.5_f32, p.text);
 	for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
-		w.corner_radius = CornerRadius::same(7);
+		w.corner_radius = CornerRadius::same(round(7));
 		w.fg_stroke = Stroke::new(1.0_f32, p.text);
 	}
 	v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.div);
@@ -583,6 +509,8 @@ fn apply_visuals_now(ctx: &egui::Context, p: &Pal) {
 	v.widgets.active.bg_fill = p.accent_strong;
 	v.widgets.active.weak_bg_fill = p.sel;
 	v.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
+	v.widgets.hovered.expansion = 0.0;
+	v.widgets.active.expansion = 0.0;
 	v.widgets.open.bg_fill = p.surface;
 	v.widgets.open.weak_bg_fill = p.surface;
 	v.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.accent);
@@ -590,9 +518,9 @@ fn apply_visuals_now(ctx: &egui::Context, p: &Pal) {
 	v.window_shadow = v.popup_shadow;
 	ctx.set_visuals(v);
 	ctx.style_mut(|s| {
-		s.spacing.item_spacing = Vec2::new(8.0, 6.0);
-		s.spacing.button_padding = Vec2::new(10.0, 4.0);
-		s.spacing.interact_size.y = 26.0;
+		s.spacing.item_spacing = ed(Vec2::new(10.0, 5.0), Vec2::new(8.0, 6.0));
+		s.spacing.button_padding = Vec2::new(10.0, ed(5.0, 4.0));
+		s.spacing.interact_size.y = ed(25.0, 26.0);
 		s.interaction.selectable_labels = false;
 		s.spacing.scroll = egui::style::ScrollStyle {
 			bar_width: 10.0,
@@ -653,6 +581,7 @@ pub fn setup_fonts(ctx: &egui::Context) {
 	let zlin = |f: &str| format!("Z:\\usr\\share\\fonts\\truetype\\{}", f.replace('/', "\\"));
 	let body = add("body", read(&["segoeui.ttf", &lin("liberation/LiberationSans-Regular.ttf"), &zlin("liberation/LiberationSans-Regular.ttf"), &lin("dejavu/DejaVuSans.ttf")]));
 	let semi = add("semi", read(&["seguisb.ttf", "segoeuib.ttf", &lin("liberation/LiberationSans-Bold.ttf"), &zlin("liberation/LiberationSans-Bold.ttf"), &lin("dejavu/DejaVuSans-Bold.ttf")]));
+	let bold = add("bold", read(&["segoeuib.ttf", &lin("liberation/LiberationSans-Bold.ttf"), &zlin("liberation/LiberationSans-Bold.ttf"), &lin("dejavu/DejaVuSans-Bold.ttf")]));
 	let num = add("num", read(&["segoeui.ttf", &lin("liberation/LiberationSans-Regular.ttf"), &zlin("liberation/LiberationSans-Regular.ttf"), &lin("dejavu/DejaVuSans.ttf")]));
 	let num_semi = add("num_semi", read(&["seguisb.ttf", "segoeuib.ttf", &lin("liberation/LiberationSans-Bold.ttf"), &zlin("liberation/LiberationSans-Bold.ttf"), &lin("dejavu/DejaVuSans-Bold.ttf")]));
 	let mono = add("mono", read(&["consola.ttf", &lin("dejavu/DejaVuSansMono.ttf"), &zlin("dejavu/DejaVuSansMono.ttf")]));
@@ -684,6 +613,11 @@ pub fn setup_fonts(ctx: &egui::Context) {
 		semi_fam.push("semi".to_string());
 	}
 	semi_fam.extend(body_fam.iter().cloned());
+	let mut bold_fam = Vec::new();
+	if bold {
+		bold_fam.push("bold".to_string());
+	}
+	bold_fam.extend(semi_fam.iter().cloned());
 	let mut mono_fam = Vec::new();
 	if mono {
 		mono_fam.push("mono".to_string());
@@ -692,6 +626,7 @@ pub fn setup_fonts(ctx: &egui::Context) {
 	mono_fam.extend(body_fam.iter().cloned());
 	fd.families.insert(FontFamily::Proportional, body_fam);
 	fd.families.insert(FontFamily::Name("semi".into()), semi_fam);
+	fd.families.insert(FontFamily::Name("bold".into()), bold_fam);
 	fd.families.insert(FontFamily::Monospace, mono_fam);
 	let mut num_fam = Vec::new();
 	if num {
@@ -708,6 +643,29 @@ pub fn setup_fonts(ctx: &egui::Context) {
 	ctx.set_fonts(fd);
 }
 
+/// Caption on the left in `r`: shrinks to the width (no larger than `size`, the "num" font), and its letters stand on the same line as text of
+/// the font `base` centred in `r`: the caption is on one line with the number of a field of the same height even if shrunk
+/// (notebooks of the editors). The bottom of the letters is taken from flat ones (not round, without tails), as `ink_texts` does.
+///
+/// Подпись слева в `r`: ужимается по ширине (не крупнее `size`, шрифт «num»), а низ знаков — как у текста шрифта `base`
+/// по центру `r`: подпись стоит на одной линии с числом поля той же высоты, даже если ужата (записные книжки SE). Низ
+/// знаков — по плоским знакам (без круглых и хвостатых), как его меряет `ink_texts`.
+pub fn paint_label_fit(ui: &Ui, pt: &egui::Painter, r: Rect, text: &str, size: f32, base: FontId, col: Color32) {
+	const FLAT: &str = "ABDEFHIKLMNPRTXZhiklmnrxz1247\u{411}\u{413}\u{415}\u{401}\u{416}\u{418}\u{419}\u{41a}\u{41c}\u{41d}\u{41f}\u{420}\u{422}\u{425}\u{428}\u{433}\u{436}\u{438}\u{439}\u{43a}\u{43c}\u{43d}\u{43f}\u{442}\u{445}\u{448}";
+	let foot = |g: &egui::Galley| -> f32 {
+		let Some(row) = g.rows.first() else { return g.size().y * 0.8 };
+		let mut b: Vec<f32> = row.glyphs.iter().filter(|gl| FLAT.contains(gl.chr) && !gl.uv_rect.is_nothing()).map(|gl| (gl.pos.y + gl.uv_rect.offset.y).round() + gl.uv_rect.size.y).collect();
+		b.sort_by(f32::total_cmp);
+		b.get(b.len() / 2).copied().unwrap_or_else(|| row.glyphs.first().map_or(g.size().y * 0.8, |gl| gl.pos.y))
+	};
+	let full = ui.fonts(|f| f.layout_no_wrap(text.to_string(), f_num(size), col)).size().x;
+	let s = (size * r.width() / full.max(1.0)).min(size);
+	let g = ui.fonts(|f| f.layout_no_wrap(text.to_string(), f_num(s), col));
+	let reference = ui.fonts(|f| f.layout_no_wrap("1247".to_string(), base, col));
+	let line = r.center().y - reference.size().y / 2.0 + foot(&reference);
+	pt.galley(Pos2::new(r.min.x, line - foot(&g)), g, col);
+}
+
 /// vertical shift of the "num" font glyphs (fraction of the size; minus is up)
 ///
 /// сдвиг знаков шрифта «num» (доля размера; минус — вверх)
@@ -722,11 +680,20 @@ pub fn f_body(size: f32) -> FontId {
 pub fn f_num(size: f32) -> FontId {
 	FontId::new(size, FontFamily::Name("num".into()))
 }
+/// semibold "num": a text value in rows with fields (rank, "1st Class"), on one line with the numbers
+///
+/// полужирный «num» — текст-значение в строках с полями (ранг, «1st Class»), на одной линии с числами
 pub fn f_num_semi(size: f32) -> FontId {
 	FontId::new(size, FontFamily::Name("num_semi".into()))
 }
 pub fn f_semi(size: f32) -> FontId {
 	FontId::new(size, FontFamily::Name("semi".into()))
+}
+/// bold: section titles on the plates
+///
+/// жирный — названия разделов на плашках
+pub fn f_bold(size: f32) -> FontId {
+	FontId::new(size, FontFamily::Name("bold".into()))
 }
 pub fn f_mono(size: f32) -> FontId {
 	FontId::new(size, FontFamily::Monospace)
@@ -737,6 +704,7 @@ pub fn icon(name: &str) -> egui::ImageSource<'static> {
 		"archive" => ("bytes://archive.svg", include_bytes!("icons/archive.svg")),
 		"package" => ("bytes://package.svg", include_bytes!("icons/package.svg")),
 		"folder" => ("bytes://folder.svg", include_bytes!("icons/folder.svg")),
+		"folder-fill" => ("bytes://folder-fill.svg", include_bytes!("icons/folder-fill.svg")),
 		"moon" => ("bytes://moon.svg", include_bytes!("icons/moon.svg")),
 		"sun" => ("bytes://sun.svg", include_bytes!("icons/sun.svg")),
 		"search" => ("bytes://search.svg", include_bytes!("icons/search.svg")),
@@ -813,7 +781,7 @@ fn icon_texture(ctx: &egui::Context, name: &str, px: u32) -> egui::TextureHandle
 /// Подпись поля: 11 px, прописные, разрядка 0.08em, приглушённая.
 pub fn caps_job(text: &str, color: Color32) -> egui::text::LayoutJob {
 	let mut job = egui::text::LayoutJob::default();
-	job.append(&text.to_uppercase(), 0.0, egui::TextFormat { font_id: f_body(11.0), color, extra_letter_spacing: 0.9, ..Default::default() });
+	job.append(&text.to_uppercase(), 0.0, egui::TextFormat { font_id: f_body(ed(10.0, 11.0)), color, extra_letter_spacing: ed(1.0, 0.9), ..Default::default() });
 	job
 }
 
@@ -826,26 +794,6 @@ pub fn paint_text_clipped(ui: &Ui, rect: Rect, text: &str, font: FontId, color: 
 	let g = ui.fonts(|f| f.layout_job(job));
 	let pos = align.align_size_within_rect(g.size(), rect).min;
 	ui.painter().with_clip_rect(rect).galley(pos, g, color);
-}
-
-/// Path field without a button (the Browse button is separate). Returns true if the text changed.
-///
-/// Поле пути без кнопки (кнопка «Обзор» — отдельно рядом). Возвращает true, если текст изменился.
-pub fn path_input(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, size: Vec2, hint: &str, enabled: bool) -> bool {
-	let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-	ui.painter().rect(rect, 8, p.surface, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
-	let trect = rect.shrink2(Vec2::new(12.0, 0.0));
-	let mut child = ui.new_child(egui::UiBuilder::new().max_rect(trect).layout(egui::Layout::left_to_right(egui::Align::Center)));
-	let te = egui::TextEdit::singleline(value)
-		.id(ui.id().with(id))
-		.frame(false)
-		.font(f_body(13.0))
-		.hint_text(egui::RichText::new(hint).color(p.muted))
-		.text_color(p.text)
-		.desired_width(trect.width())
-		.interactive(enabled)
-		.margin(egui::Margin::ZERO);
-	child.add(te).changed()
 }
 
 /// Used slot in the "Write to slot" window.
@@ -993,6 +941,24 @@ fn trn(_ru: &'static str, en: &'static str, n: u32) -> String {
 	format!("{} {n}", en)
 }
 
+/// Chapter title in General: always one line `size` high; a long one is made smaller, otherwise wrapping would move the whole sheet. The
+/// game's wide spaces (U+3000) become one space; an empty line keeps its place. The same in all the editors.
+///
+/// Название главы на General — всегда одной строкой высотой в `size`: длинное уменьшается, иначе перенос сдвигал весь лист. Широкие
+/// пробелы игры (U+3000) — одним пробелом; пустая строка место держит. Одинаково у всех редакторов.
+pub fn title_line(ui: &mut Ui, text: &str, size: f32, color: Color32, max_w: f32) {
+	let t = text.split_whitespace().collect::<Vec<_>>().join(" ");
+	let t = if t.is_empty() { "\u{a0}".to_string() } else { t };
+	let w = max_w.min(ui.available_width()).max(40.0);
+	let ctx = ui.ctx().clone();
+	let lay = |s: f32| ctx.fonts(|f| f.layout_no_wrap(t.clone(), f_semi(s), color));
+	let full = lay(size);
+	let need = full.size().x;
+	let (r, _) = ui.allocate_exact_size(Vec2::new(need.min(w), full.size().y), Sense::hover());
+	let g = if need > w { lay((size * w / need).max(9.0)) } else { full };
+	ui.painter().galley(Pos2::new(r.min.x, r.min.y + (r.height() - g.size().y) / 2.0), g, color);
+}
+
 /// Icon from an atlas: the texture and the area in it.
 ///
 /// Значок из атласа: текстура и область в ней.
@@ -1105,6 +1071,9 @@ pub struct AchRow<'a> {
 	///
 	/// значки квадрата игры (пустой, с галкой); None — рисованный
 	pub check: Option<(Cell, Cell)>,
+	/// description of a reward on a click (its number in rewards), like the items of the Items tab
+	///
+	/// описание награды по щелчку (номер награды в rewards) — как у предметов во вкладке «Предметы»
 	pub reward_tip: Option<&'a dyn Fn(&mut Ui, usize)>,
 }
 
@@ -1180,7 +1149,8 @@ pub fn ach_row(ui: &mut Ui, p: &Pal, a: &AchRow) -> AchAct {
 			if resp.hovered() {
 				ui.painter().line_segment([Pos2::new(x0 + 36.0, yy + nh / 2.0), Pos2::new(x0 + 36.0 + nw, yy + nh / 2.0)], Stroke::new(1.0_f32, p.text.gamma_multiply(0.5)));
 			}
-			click_tip(ui, &resp, (a.id, "reward", j), |ui| f(ui, j));
+			let under = Rect::from_min_max(Pos2::new(x0 + 36.0, yy + nh / 2.0 - 1.0), Pos2::new(x0 + 36.0 + nw, yy + nh / 2.0 + 1.0));
+			click_tip_at(ui, &resp, (a.id, "reward", j), under, |ui| f(ui, j));
 		}
 	}
 	act
@@ -1269,17 +1239,31 @@ pub fn paint_tick(ui: &Ui, b: Rect, state: u8, hovered: bool) {
 	}
 }
 
-/// Tick color: blue in all programs, green in the save editors (`tick_green`).
+/// Window of a save editor: green ticks and its own sizes of the common buttons, fields and gaps, corner radius 5. Other programs keep the ordinary ones.
 ///
-/// Цвет галки: синий во всех программах, зелёный — в редакторах сохранений (`tick_green`).
-static TICK_GREEN: AtomicBool = AtomicBool::new(false);
+/// Окно редактора сохранений: зелёные галки и свои размеры общих кнопок, полей и промежутков, скругление 5. У остальных программ — обычные.
+static EDITOR: AtomicBool = AtomicBool::new(false);
 
-pub fn tick_green() {
-	TICK_GREEN.store(true, Ordering::Relaxed);
+pub fn editor_look() {
+	EDITOR.store(true, Ordering::Relaxed);
+}
+
+/// A number of a common element: for a save editor and for the other programs.
+///
+/// Число общего элемента: у редактора сохранений и у остальных программ.
+fn ed<T>(editor: T, other: T) -> T {
+	if EDITOR.load(Ordering::Relaxed) { editor } else { other }
+}
+
+/// Corner radius of a common element: 5 everywhere in the save editors.
+///
+/// Скругление общего элемента: у редакторов сохранений везде 5.
+fn round(other: u8) -> u8 {
+	ed(5, other)
 }
 
 fn tick_color(dark: bool) -> Color32 {
-	hex(match (TICK_GREEN.load(Ordering::Relaxed), dark) {
+	hex(match (EDITOR.load(Ordering::Relaxed), dark) {
 		(true, true) => 0x4be651,
 		(true, false) => 0x0fa836,
 		(false, true) => 0x60a5eb,
@@ -1432,6 +1416,23 @@ pub fn row_border(pt: &egui::Painter, p: &Pal, r: Rect) {
 	pt.rect_stroke(r, 5, Stroke::new(1.5_f32, p.div), StrokeKind::Inside);
 }
 
+/// Folder colour: lighter than the palette's gold in the light theme, the palette's gold in the dark one.
+///
+/// Цвет папки: в светлой теме — светлее золотого палитры, в тёмной — золотой палитры.
+pub fn folder_gold(p: &Pal) -> Color32 {
+	if p.dark { p.gold } else { Color32::from_rgb(209, 158, 53) }
+}
+
+/// Icon of an area folder: filled if everything is logged, otherwise an outline (yellow if at least one is logged).
+///
+/// Значок папки области: все записаны — закрашенная, иначе контур (цвет — жёлтый, если записан хоть один).
+pub fn folder_icon(done: usize, n: usize) -> &'static str {
+	if n > 0 && done >= n { "folder-fill" } else { "folder" }
+}
+
+/// Folder row of a list (like the enemy areas): ▸/▾, a yellow folder, the title, the count "logged/total" on the right. A click opens or closes it.
+///
+/// Строка-папка списка (как места врагов): ▸/▾, жёлтая папка, название, счёт «записано/всего» справа. Щелчок — раскрыть или свернуть.
 pub fn folder_row(ui: &mut Ui, p: &Pal, open: bool, title: &str, done: usize, n: usize) -> Response {
 	let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
 	ui.painter().rect_filled(r, 5, if resp.hovered() { p.div2 } else { p.surface });
@@ -1439,7 +1440,7 @@ pub fn folder_row(ui: &mut Ui, p: &Pal, open: bool, title: &str, done: usize, n:
 	let known = done > 0;
 	let tc = if known { p.text } else { p.muted };
 	ui.painter().text(Pos2::new(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, if open { "▾" } else { "▸" }, f_body(13.0), tc);
-	paint_icon(ui, "folder", Rect::from_center_size(Pos2::new(r.min.x + 32.0, r.center().y), Vec2::splat(15.0)), if known { p.gold } else { p.muted });
+	paint_icon(ui, folder_icon(done, n), Rect::from_center_size(Pos2::new(r.min.x + 32.0, r.center().y), Vec2::splat(15.0)), if known { folder_gold(p) } else { p.muted });
 	paint_text_clipped(ui, Rect::from_min_max(Pos2::new(r.min.x + 46.0, r.min.y), Pos2::new(r.max.x - 52.0, r.max.y)), title, f_semi(13.5), tc, Align2::LEFT_CENTER);
 	ui.painter().text(Pos2::new(r.max.x - 10.0, r.center().y), Align2::RIGHT_CENTER, format!("{done}/{n}"), f_body(12.0), if done == n { p.ok_strong } else { p.muted });
 	resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1512,13 +1513,6 @@ impl<R> MiddleScroll for egui::scroll_area::ScrollAreaOutput<R> {
 	}
 }
 
-/// Middle-button scroll marks as in Windows: while the cursor is within `dead` of the anchor, a white circle with an
-/// up arrow, a dot and a down arrow is shown there; farther away the circle disappears and the cursor becomes a ring
-/// with a triangle pointing in the scroll direction. The normal cursor is hidden.
-///
-/// Значки прокрутки средней кнопкой — как в Windows: курсор в пределах `dead` от точки нажатия — там белый круг
-/// со стрелкой вверх, точкой и стрелкой вниз; дальше — круг пропадает, курсор — кольцо с треугольником в сторону
-/// прокрутки. Обычный курсор скрыт.
 pub fn autoscroll_marks(ctx: &egui::Context, anchor: Pos2, dead: f32) {
 	let pos = ctx.input(|i| i.pointer.latest_pos());
 	let pt = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("autoscroll_marks")));
@@ -1605,6 +1599,7 @@ pub fn face_texture(ctx: &egui::Context, name: String, img: &image::RgbaImage) -
 	ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()), opts)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_card(pt: &egui::Painter, p: &Pal, r: Rect, cs: CardSize, tex: Option<&egui::TextureHandle>, name: &str, tag: &str, a: f32) {
 	let fr = Rect::from_center_size(Pos2::new(r.center().x, r.min.y + 8.0 + cs.face / 2.0), Vec2::splat(cs.face));
 	if let Some(t) = tex {
@@ -1612,9 +1607,56 @@ fn paint_card(pt: &egui::Painter, p: &Pal, r: Rect, cs: CardSize, tex: Option<&e
 	}
 	let ny = fr.max.y + 12.0;
 	let clip = |y: f32, h: f32| Rect::from_center_size(Pos2::new(r.center().x, y), Vec2::new(cs.size.x - 10.0, h));
-	pt.with_clip_rect(clip(ny, 18.0)).text(Pos2::new(r.center().x, ny), Align2::CENTER_CENTER, name, f_body(13.0), p.text.gamma_multiply(a));
+	let room = cs.size.x - 10.0;
+	let w = |t: &str, s: f32| pt.layout_no_wrap(t.to_owned(), f_body(s), p.text).size().x;
+	let mut lines = vec![name.to_owned()];
+	let mut size = 13.0;
+	if w(name, size) > room {
+		let words: Vec<&str> = name.split(' ').collect();
+		if let Some((_, l)) = (1..words.len())
+			.map(|k| {
+				let l = vec![words[..k].join(" "), words[k..].join(" ")];
+				(w(&l[0], size).max(w(&l[1], size)), l)
+			})
+			.min_by(|x, y| x.0.total_cmp(&y.0))
+		{
+			lines = l;
+		}
+		while size > 10.0 && lines.iter().map(|l| w(l, size)).fold(0.0, f32::max) > room {
+			size -= 0.5;
+		}
+	}
+	let two = lines.len() == 2;
+	let y0 = if two { ny - 2.0 } else { ny };
+	for (i, l) in lines.iter().enumerate() {
+		let y = y0 + i as f32 * 14.0;
+		pt.with_clip_rect(clip(y, 18.0)).text(Pos2::new(r.center().x, y), Align2::CENTER_CENTER, l, f_body(size), p.text.gamma_multiply(a));
+	}
 	let col = if tag.starts_with('⚠') { p.warn } else { p.muted };
-	pt.with_clip_rect(clip(ny + 16.0, 16.0)).text(Pos2::new(r.center().x, ny + 16.0), Align2::CENTER_CENTER, tag, f_body(11.0), col.gamma_multiply(a));
+	let ty = if two { y0 + 14.0 + 15.0 } else { ny + 16.0 };
+	pt.with_clip_rect(clip(ty, 16.0)).text(Pos2::new(r.center().x, ty), Align2::CENTER_CENTER, tag, f_body(11.0), col.gamma_multiply(a));
+}
+
+/// Name on a Party card with the character's number (ID): "Renne #158". Those without a name already have the number instead ("#76"), so it isn't written twice.
+///
+/// Имя на карточке «Отряда» вместе с номером персонажа (ID): «Renne #158». У кого имени нет, у того вместо имени уже стоит номер («#76») — второй раз он не пишется.
+pub fn card_name(name: &str, id: u32, show: bool) -> String {
+	let sign = '#';
+	let base = name.strip_suffix(&id.to_string()).unwrap_or(name).trim_end_matches(['#', '№', ' ']);
+	match (base.is_empty(), show) {
+		(true, _) => format!("{sign}{id}"),
+		(false, true) => format!("{base} {sign}{id}"),
+		(false, false) => base.to_string(),
+	}
+}
+
+/// The tick in About: hidden characters in "Can be added" and IDs next to the names (the show_hidden setting). true: it was switched.
+///
+/// Галка «О программе»: спрятанные персонажи в «Можно добавить» и ID у имён (настройка show_hidden). true — переключена.
+pub fn hidden_check(ui: &mut Ui, p: &Pal, on: &mut bool) -> bool {
+	checkbox(ui, p, on, "Show hidden characters (◆)", 16.0, f_body(13.0))
+		.on_hover_text("Guests and other characters normally left out of «Party» → «Can be added». With the tick they are listed there, marked with ◆, and names show their IDs.")
+		.changed()
 }
 
 /// Card: a click selects it, dragging moves it.
@@ -1688,10 +1730,10 @@ pub fn slot_search(ui: &mut Ui, p: &Pal, id: &str, q: &mut String, found: usize,
 	let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::hover());
 	let te_id = ui.id().with(id);
 	let focused = ui.memory(|m| m.has_focus(te_id));
-	ui.painter().rect(rect, 7, p.surface, Stroke::new(1.0_f32, if focused { p.accent } else { p.div }), StrokeKind::Inside);
-	paint_icon(ui, "search", Rect::from_center_size(Pos2::new(rect.min.x + 16.0, rect.center().y), Vec2::splat(14.0)), p.muted);
+	ui.painter().rect(rect, round(7), p.surface, Stroke::new(1.0_f32, if focused { p.accent } else { p.div }), StrokeKind::Inside);
+	paint_icon(ui, "search", Rect::from_center_size(Pos2::new(rect.min.x + 15.0, rect.center().y), Vec2::splat(15.0)), p.muted);
 	let mut changed = false;
-	let xr = Rect::from_center_size(Pos2::new(rect.max.x - 16.0, rect.center().y), Vec2::splat(20.0));
+	let xr = Rect::from_center_size(Pos2::new(rect.max.x - 15.0, rect.center().y), Vec2::splat(20.0));
 	if !q.is_empty() {
 		let xresp = ui.interact(xr, te_id.with("x"), Sense::click()).on_hover_text("Clear (Esc)");
 		paint_icon(ui, "x", xr.shrink(3.0), if xresp.hovered() { p.text } else { p.muted });
@@ -1706,7 +1748,7 @@ pub fn slot_search(ui: &mut Ui, p: &Pal, id: &str, q: &mut String, found: usize,
 		egui::TextEdit::singleline(q)
 			.id(te_id)
 			.frame(false)
-			.font(f_body(13.0))
+			.font(f_body(15.0))
 			.hint_text(egui::RichText::new("Slot number").color(p.muted))
 			.text_color(p.text)
 			.char_limit(6)
@@ -1721,7 +1763,7 @@ pub fn slot_search(ui: &mut Ui, p: &Pal, id: &str, q: &mut String, found: usize,
 		q.clear();
 		changed = true;
 	}
-	let (info, _) = ui.allocate_exact_size(Vec2::new(w, if q.is_empty() { 2.0 } else { 22.0 }), Sense::hover());
+	let (info, _) = ui.allocate_exact_size(Vec2::new(w, if q.is_empty() { 3.0 } else { 22.0 }), Sense::hover());
 	if !q.is_empty() {
 		ui.painter().text(Pos2::new(info.min.x + 6.0, info.center().y), Align2::LEFT_CENTER, format!("found {found} of {total}"), f_body(11.5), p.muted);
 	}
@@ -1763,12 +1805,12 @@ pub fn search_box(ui: &mut Ui, p: &Pal, id: &str, q: &mut String, hint: &str, w:
 pub fn path_field(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, height: f32, hint: &str, button: &str, highlight: bool, enabled: bool) -> (bool, bool, Rect) {
 	let w = ui.available_width();
 	let (rect, _) = ui.allocate_exact_size(Vec2::new(w, height), Sense::hover());
-	let r = 8u8;
+	let r = round(8);
 	let stroke = if highlight { p.accent } else { p.div };
 	ui.painter().rect(rect, r, p.surface, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
-	let font = f_body(13.0);
+	let font = f_body(ed(15.0, 13.0));
 	let tw = ui.fonts(|f| f.layout_no_wrap(button.to_string(), font.clone(), p.text).size().x);
-	let bw = tw + 26.0 + 20.0;
+	let bw = tw + ed(25.0, 26.0) + 20.0;
 	let brect = Rect::from_min_max(Pos2::new(rect.max.x - bw, rect.min.y), rect.max);
 	let bresp = ui.interact(brect, ui.id().with(id).with("btn"), if enabled { Sense::click() } else { Sense::hover() });
 	bresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, button));
@@ -1777,10 +1819,10 @@ pub fn path_field(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, height: f3
 	}
 	ui.painter().line_segment([Pos2::new(brect.min.x, rect.min.y + 1.0), Pos2::new(brect.min.x, rect.max.y - 1.0)], Stroke::new(1.0_f32, p.div));
 	let bc = if enabled { p.text } else { p.muted };
-	let bx = brect.min.x + 13.0;
-	paint_icon(ui, "folder-open", Rect::from_center_size(Pos2::new(bx + 7.0, brect.center().y), Vec2::splat(14.0)), bc);
+	let bx = brect.min.x + ed(15.0, 13.0);
+	paint_icon(ui, "folder-open", Rect::from_center_size(Pos2::new(bx + 7.0, brect.center().y), Vec2::splat(ed(15.0, 14.0))), bc);
 	ui.painter().text(Pos2::new(bx + 20.0, brect.center().y), Align2::LEFT_CENTER, button, font.clone(), bc);
-	let trect = Rect::from_min_max(Pos2::new(rect.min.x + 12.0, rect.min.y), Pos2::new(brect.min.x - 6.0, rect.max.y));
+	let trect = Rect::from_min_max(Pos2::new(rect.min.x + ed(10.0, 12.0), rect.min.y), Pos2::new(brect.min.x - 6.0, rect.max.y));
 	let mut child = ui.new_child(egui::UiBuilder::new().max_rect(trect).layout(egui::Layout::left_to_right(egui::Align::Center)));
 	let te = egui::TextEdit::singleline(value)
 		.id(ui.id().with(id))
@@ -1795,6 +1837,13 @@ pub fn path_field(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, height: f3
 	(resp.changed(), bresp.clicked() && enabled, brect)
 }
 
+/// Whether the editor's window tabs fit to the left of the row of buttons (Tips, theme) that starts at `right`.
+///
+/// Помещаются ли вкладки окна редактора слева от ряда кнопок («Подсказки», тема), который начинается с `right`.
+pub fn tabs_fit(ui: &Ui, labels: &[&str], left: f32, right: f32) -> bool {
+	left + labels.iter().map(|t| text_w(ui, t, f_body(15.0)) + 30.0).sum::<f32>() + 10.0 <= right
+}
+
 /// Width of a line of text.
 ///
 /// Ширина строки текста.
@@ -1806,49 +1855,14 @@ pub fn text_w(ui: &Ui, t: &str, font: FontId) -> f32 {
 ///
 /// Ширина `small_button` без значка.
 pub fn small_button_w(ui: &Ui, t: &str) -> f32 {
-	text_w(ui, t, f_body(13.0)) + 24.0
-}
-
-/// Segmented switch in several rows: what doesn't fit moves down, the rows are about equal.
-///
-/// Сегментный переключатель в несколько рядов: не поместившееся в ширину переходит ниже, ряды примерно равные.
-#[allow(clippy::too_many_arguments)]
-pub fn segmented_rows(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize, height: f32, radius: u8, font: FontId) -> bool {
-	let w: Vec<f32> = items.iter().map(|t| text_w(ui, t, font.clone()) + 28.0).collect();
-	let avail = ui.available_width();
-	let split = |limit: f32| {
-		let (mut rows, mut x, mut from) = (Vec::new(), 0.0, 0);
-		for (i, v) in w.iter().enumerate() {
-			if i > from && x + v > limit {
-				rows.push(from..i);
-				(x, from) = (0.0, i);
-			}
-			x += v;
-		}
-		rows.push(from..w.len());
-		rows
-	};
-	let n = split(avail).len();
-	let mut limit = w.iter().sum::<f32>() / n as f32;
-	while limit < avail && split(limit).len() > n {
-		limit += 8.0;
-	}
-	let mut changed = false;
-	for (k, r) in split(limit.min(avail)).into_iter().enumerate() {
-		let mut s = sel.checked_sub(r.start).filter(|&s| s < r.len()).unwrap_or(usize::MAX);
-		if segmented(ui, p, &format!("{id}{k}"), &items[r.clone()], &mut s, None, height, radius, font.clone(), &[]) {
-			*sel = r.start + s;
-			changed = true;
-		}
-	}
-	changed
+	text_w(ui, t, f_body(ed(15.0, 13.0))) + ed(25.0, 24.0)
 }
 
 /// Achievement tabs with a hint on the right; if it doesn't fit, the hint goes to the next line.
 ///
 /// Вкладки достижений и подсказка справа; не помещается — подсказка строкой ниже.
 pub fn tabs_with_hint(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize, hint: &str) {
-	let tabs: f32 = items.iter().map(|t| text_w(ui, t, f_body(13.0)) + 28.0).sum();
+	let tabs: f32 = items.iter().map(|t| text_w(ui, t, f_body(13.0)) + ed(30.0, 28.0)).sum();
 	let wide = tabs + 30.0 + text_w(ui, hint, f_body(12.0)) <= ui.available_width();
 	let text = egui::RichText::new(hint).font(f_body(12.0)).color(p.muted);
 	ui.horizontal(|ui| {
@@ -1868,7 +1882,7 @@ pub fn tabs_with_hint(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut 
 /// Сегментный переключатель. Возвращает true, если выбор изменился.
 #[allow(clippy::too_many_arguments)]
 pub fn segmented(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize, width: Option<f32>, height: f32, radius: u8, font: FontId, tips: &[&str]) -> bool {
-	let pad = 14.0;
+	let (pad, radius) = (ed(15.0, 14.0), round(radius));
 	let widths: Vec<f32> = items.iter().map(|t| ui.fonts(|f| f.layout_no_wrap(t.to_string(), font.clone(), p.text).size().x) + pad * 2.0).collect();
 	let total = width.unwrap_or_else(|| widths.iter().sum());
 	let equal = width.is_some();
@@ -1915,101 +1929,58 @@ pub fn segmented(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize
 /// Окно-подсказка по щелчку (вместо наведения): щелчок по элементу открывает его под элементом,
 /// следующий щелчок в любом месте закрывает; открыто только одно такое окно.
 pub fn click_tip(ui: &Ui, resp: &Response, id: impl std::hash::Hash, add: impl FnOnce(&mut Ui)) {
+	click_tip_at(ui, resp, id, resp.rect, add);
+}
+
+/// The same, the window is centred below `anchor` (for achievement rewards: below the underlined name). The window is as wide as its text.
+///
+/// То же, окно — по центру под `anchor` (у наград «Достижений» — под подчёркнутым названием). Ширина окна — по тексту.
+pub fn click_tip_at(ui: &Ui, resp: &Response, id: impl std::hash::Hash, anchor: Rect, add: impl FnOnce(&mut Ui)) {
 	let pid = ui.id().with(("click_tip", id));
 	let resp = resp.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
 	if resp.clicked() {
 		ui.memory_mut(|m| m.toggle_popup(pid));
+	} else if ui.memory(|m| m.is_popup_open(pid)) && ui.input(|i| i.pointer.any_click()) {
+		ui.memory_mut(|m| m.close_popup());
 	}
-	egui::popup_below_widget(ui, pid, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-		ui.set_min_width(220.0);
-		add(ui);
-	});
+	if !ui.memory(|m| m.is_popup_open(pid)) {
+		return;
+	}
+	egui::Area::new(pid)
+		.kind(egui::UiKind::Popup)
+		.order(egui::Order::Foreground)
+		.fixed_pos(Pos2::new(anchor.center().x, anchor.max.y + 4.0))
+		.pivot(Align2::CENTER_TOP)
+		.constrain(true)
+		.show(ui.ctx(), |ui| {
+			egui::Frame::popup(ui.style()).show(ui, |ui| {
+				ui.set_max_width(380.0);
+				add(ui);
+			});
+		});
 }
 
 /// Small framed button: height h, rounding 7, optional icon.
 ///
 /// Небольшая кнопка с рамкой: высота h, скругление 7, необязательная иконка.
 pub fn small_button(ui: &mut Ui, p: &Pal, text: &str, icon_name: Option<&str>, h: f32, enabled: bool, color: Color32) -> Response {
-	let font = f_body(13.0);
+	let font = f_body(ed(15.0, 13.0));
+	let is = ed(15.0, 16.0);
 	let tw = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font.clone(), color).size().x);
-	let iw = if icon_name.is_some() { 16.0 + 6.0 } else { 0.0 };
-	let (rect, resp) = ui.allocate_exact_size(Vec2::new(tw + iw + 24.0, h), if enabled { Sense::click() } else { Sense::hover() });
+	let iw = if icon_name.is_some() { is + ed(5.0, 6.0) } else { 0.0 };
+	let (rect, resp) = ui.allocate_exact_size(Vec2::new(tw + iw + ed(25.0, 24.0), h), if enabled { Sense::click() } else { Sense::hover() });
 	resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
 	let fill = if resp.hovered() && enabled { p.div2 } else { Color32::TRANSPARENT };
 	let alpha = if enabled { 1.0 } else { 0.4 };
 	let c = color.gamma_multiply(alpha);
-	ui.painter().rect(rect, 7, fill, Stroke::new(1.0_f32, p.div.gamma_multiply(alpha)), StrokeKind::Inside);
-	let mut x = rect.min.x + 12.0;
+	ui.painter().rect(rect, round(7), fill, Stroke::new(1.0_f32, p.div.gamma_multiply(alpha)), StrokeKind::Inside);
+	let mut x = rect.min.x + ed(10.0, 12.0);
 	if let Some(n) = icon_name {
-		paint_icon(ui, n, Rect::from_center_size(Pos2::new(x + 8.0, rect.center().y), Vec2::splat(16.0)), c);
+		paint_icon(ui, n, Rect::from_center_size(Pos2::new(x + 8.0, rect.center().y), Vec2::splat(is)), c);
 		x += iw;
 	}
 	ui.painter().text(Pos2::new(x, rect.center().y), Align2::LEFT_CENTER, text, font, c);
 	if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
-}
-
-/// Page tabs of the window with a line under them. Height 34. Returns true if another tab was chosen.
-///
-/// Вкладки страниц окна с линией снизу. Высота 34. true — выбрали другую вкладку.
-pub fn page_tabs(ui: &Ui, p: &Pal, x0: f32, x1: f32, y: f32, labels: &[&str], sel: &mut usize) -> bool {
-	let h = 34.0;
-	let mut x = x0;
-	let mut changed = false;
-	ui.painter().line_segment([Pos2::new(x0, y + h), Pos2::new(x1, y + h)], Stroke::new(1.0_f32, p.div));
-	for (i, t) in labels.iter().enumerate() {
-		let on = *sel == i;
-		let font = if on { f_semi(14.5) } else { f_body(14.5) };
-		let tw = ui.fonts(|f| f.layout_no_wrap(t.to_string(), font.clone(), p.text).size().x) + 32.0;
-		let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(tw, h));
-		let resp = ui.interact(r, ui.id().with(("page", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-		resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, *sel == i, *t));
-		if resp.hovered() && !on {
-			ui.painter().rect_filled(r.shrink2(Vec2::new(0.0, 3.0)), 6, p.div2);
-		}
-		ui.painter().text(r.center(), Align2::CENTER_CENTER, *t, font, if on { p.text } else { p.muted });
-		if on {
-			ui.painter().rect_filled(Rect::from_min_size(Pos2::new(x, y + h - 2.0), Vec2::new(tw, 2.0)), 0, p.accent);
-		}
-		if resp.clicked() && !on {
-			*sel = i;
-			changed = true;
-		}
-		x += tw + 4.0;
-	}
-	changed
-}
-
-/// Large action button: icon, title, caption; a progress bar at the bottom while working. Returns true if clicked.
-///
-/// Большая кнопка действия: значок, заголовок, подпись; во время работы снизу полоска прогресса. true — нажали.
-#[allow(clippy::too_many_arguments)]
-pub fn action_button(ui: &Ui, p: &Pal, rect: Rect, id: &str, icon: &str, title: &str, subtitle: &str, busy: bool, running: bool, prog: Option<f32>) -> bool {
-	let resp = ui.interact(rect, ui.id().with(("main", id)), if busy { Sense::hover() } else { Sense::click() });
-	resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, !busy, title));
-	let painter = ui.painter().with_clip_rect(rect.expand(1.0));
-	painter.rect_filled(rect, 12, if resp.hovered() && !busy { p.accent_strong } else { p.accent });
-	let ix = rect.min.x + 20.0;
-	paint_icon(ui, icon, Rect::from_min_size(Pos2::new(ix, rect.center().y - 13.0), Vec2::splat(26.0)), p.on_accent);
-	let tx = ix + 26.0 + 14.0;
-	painter.text(Pos2::new(tx, rect.center().y - 10.0), Align2::LEFT_CENTER, title, f_semi(21.0), p.on_accent);
-	painter.text(Pos2::new(tx, rect.center().y + 13.0), Align2::LEFT_CENTER, subtitle, f_body(13.0), p.on_accent);
-	if running
-		&& let Some(pr) = prog {
-			let br = Rect::from_min_size(Pos2::new(rect.min.x, rect.max.y - 4.0), Vec2::new(rect.width() * pr.clamp(0.0, 1.0), 4.0));
-			painter.with_clip_rect(rect.shrink(0.5)).rect_filled(br, CornerRadius { nw: 0, ne: 0, sw: 12, se: if pr >= 0.99 { 12 } else { 0 } }, p.ok_strong);
-		}
-	let clicked = resp.clicked();
-	if !busy {
-		resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-	}
-	clicked
-}
-
-/// Width of a small_button with this label (and an icon if `icon`).
-///
-/// Ширина small_button с такой подписью (и значком, если icon).
-pub fn small_button_width(ui: &Ui, text: &str, icon: bool) -> f32 {
-	ui.fonts(|f| f.layout_no_wrap(text.to_string(), f_body(13.0), Color32::WHITE).size().x) + if icon { 22.0 } else { 0.0 } + 24.0
 }
 
 /// Primary button (accent fill) with an icon left of the label (the icon and label are centered together).
@@ -2020,20 +1991,203 @@ pub fn primary_button_icon(ui: &mut Ui, p: &Pal, text: &str, icon_name: Option<&
 	let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
 	resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
 	let fill = if !enabled { p.accent.gamma_multiply(0.55) } else if resp.hovered() { p.accent_strong } else { p.accent };
-	ui.painter().rect_filled(rect, radius, fill);
+	ui.painter().rect_filled(rect, round(radius), fill);
 	let is = (font.size + 1.0).round();
+	let gap = ed(10.0, 7.0);
 	let tw = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font.clone(), p.on_accent).size().x);
 	match icon_name {
-		Some(n) if tw + is + 7.0 < size.x - 12.0 => {
-			let x = rect.center().x - (tw + is + 7.0) / 2.0;
+		Some(n) if tw + is + gap < size.x - 12.0 => {
+			let x = rect.center().x - (tw + is + gap) / 2.0;
 			paint_icon(ui, n, Rect::from_center_size(Pos2::new(x + is / 2.0, rect.center().y), Vec2::splat(is)), p.on_accent);
-			ui.painter().text(Pos2::new(x + is + 7.0, rect.center().y), Align2::LEFT_CENTER, text, font, p.on_accent);
+			ui.painter().text(Pos2::new(x + is + gap, rect.center().y), Align2::LEFT_CENTER, text, font, p.on_accent);
 		}
 		_ => {
 			ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, font, p.on_accent);
 		}
 	}
 	if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+}
+
+/// A drop-down list exactly `h` high: with the button's usual margins it is taller and its text is not on one line with the caption.
+///
+/// Выпадающий список ровно в высоту строки `h`: с обычными полями кнопки он выше, и текст в нём не на линии с подписью.
+pub fn combo_height(ui: &mut Ui, h: f32) {
+	ui.spacing_mut().interact_size.y = h;
+	ui.spacing_mut().button_padding.y = ((h - 18.0) / 2.0).max(1.0).floor();
+}
+
+thread_local! {
+	/// Collapsed lists of the Party tab (keys: party, support, reserve, guests, avail), the same for all the games of the program.
+	///
+	/// Свёрнутые списки «Отряда» (ключи: party, support, reserve, guests, avail) — одни для всех игр программы.
+	static ZONES_OFF: std::cell::RefCell<std::collections::BTreeSet<String>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+	/// A list was just collapsed or expanded: drop the chosen card and write the settings.
+	///
+	/// Список только что свернули или развернули: снять выбор карточки и записать настройки.
+	static ZONES_TOUCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Collapsed lists of the Party tab from the settings ("reserve,avail").
+///
+/// Свёрнутые списки «Отряда» из настроек («reserve,avail»).
+pub fn zones_load(s: Option<&str>) {
+	ZONES_OFF.with_borrow_mut(|z| *z = s.unwrap_or("").split(',').filter(|k| !k.is_empty()).map(str::to_string).collect());
+}
+
+/// Collapsed lists of the Party tab for the settings.
+///
+/// Свёрнутые списки «Отряда» для настроек.
+pub fn zones_text() -> String {
+	ZONES_OFF.with_borrow(|z| z.iter().map(String::as_str).collect::<Vec<_>>().join(","))
+}
+
+/// A list was collapsed or expanded in the previous frame (answers once).
+///
+/// Список свернули или развернули в прошлом кадре (отвечает один раз).
+pub fn zones_touched() -> bool {
+	ZONES_TOUCHED.take()
+}
+
+/// Arrow before the name of a Party list: ▾ open, ▸ collapsed.
+///
+/// Стрелка перед названием списка «Отряда»: ▾ — открыт, ▸ — свёрнут.
+pub fn zone_arrow(ui: &mut Ui, p: &Pal, key: &str) -> bool {
+	let open = !ZONES_OFF.with_borrow(|z| z.contains(key));
+	ui.add(egui::Label::new(egui::RichText::new(if open { "▾" } else { "▸" }).font(f_semi(13.5)).color(p.text)).selectable(false));
+	open
+}
+
+/// A click on the row with the name of a Party list collapses it and opens it again.
+///
+/// Щелчок по строке названия списка «Отряда» сворачивает его и открывает обратно.
+pub fn zone_click(ui: &Ui, key: &str, head: Rect) {
+	if ui.interact(head, ui.id().with(("zone_head", key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+		ZONES_OFF.with_borrow_mut(|z| {
+			if !z.remove(key) {
+				z.insert(key.to_string());
+			}
+		});
+		ZONES_TOUCHED.set(true);
+		ui.ctx().request_repaint();
+	}
+}
+
+/// Backing of a fish picture in the list, each theme has its own: graphite or the paper colour; paler for a fish that isn't caught.
+///
+/// Подложка рисунка рыбы в списке — своя у каждой темы: графитовая и цвета бумаги; непойманная — бледнее.
+pub fn fish_tile(p: &Pal, caught: bool) -> Color32 {
+	let c = if p.dark { Color32::from_rgb(64, 68, 74) } else { Color32::from_rgb(246, 247, 248) };
+	if caught { c } else { c.gamma_multiply(0.45) }
+}
+
+/// Line under a page heading: this many points from the sheet's edges (and from the fold) in all the editors.
+///
+/// Черта под заголовком страницы — столько точек от краёв листа (и от сгиба) у всех редакторов.
+pub const PAGE_PAD: f32 = 15.0;
+
+/// Spine of the right page: a thin black line of the paper to the right of the fold, column 621.5 with the fold at 612 of 1224 (all the notebooks have the same paper).
+///
+/// Корешок правой страницы — тонкая чёрная линия бумаги правее сгиба: столбец 621,5 при сгибе 612 из 1224 (бумага у всех книжек одна).
+pub const PAGE_SPINE: f32 = 9.5 / 612.0;
+
+/// Start of the line on the right page (or on a single sheet) from `x0` to `x1`: `PAGE_PAD` from the spine, the line doesn't run over it.
+///
+/// Начало черты на правой странице (или на отдельном листе) от `x0` до `x1`: `PAGE_PAD` от корешка — на него черта не заходит.
+pub fn page_start(x0: f32, x1: f32) -> f32 {
+	x0 + (x1 - x0) * PAGE_SPINE + PAGE_PAD
+}
+
+/// Line under a page heading from `x.0` to `x.1`: a column may be narrower than the page, so its frame doesn't cut the line.
+///
+/// Черта под заголовком страницы от `x.0` до `x.1`: колонка бывает уже страницы, поэтому по ширине её рамка не обрезает.
+pub fn page_rule(ui: &Ui, x: (f32, f32), y: f32, stroke: Stroke) {
+	let mut pt = ui.painter().clone();
+	let c = pt.clip_rect();
+	pt.set_clip_rect(Rect::from_min_max(Pos2::new(c.min.x.min(x.0), c.min.y), Pos2::new(c.max.x.max(x.1), c.max.y)));
+	pt.line_segment([Pos2::new(x.0, y), Pos2::new(x.1, y)], stroke);
+}
+
+/// The General sheet (Sky, Calvard): `page` draws it in `ui.max_rect()` and returns the bottom edge of the contents. If it doesn't fit (narrow window), the sheet scrolls; the paper stays in place, it is drawn on the second Ui (`back`).
+///
+/// Лист «Общего» (Sky, Calvard): `page` рисует его в `ui.max_rect()` и отдаёт нижний край содержимого. Не помещается по высоте
+/// (узкое окно) — лист прокручивается; бумага остаётся на месте: она рисуется на втором Ui (`back`).
+pub fn page_scroll(ui: &mut Ui, mut page: impl FnMut(&mut Ui, &mut Ui) -> f32) {
+	let id = ui.id().with("page_need");
+	let view = ui.max_rect();
+	let need = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
+	let mut back = ui.new_child(egui::UiBuilder::new().max_rect(view).id_salt("page_back"));
+	let got = if need <= view.height() + 0.5 {
+		page(ui, &mut back) - view.min.y
+	} else {
+		let r = egui::ScrollArea::vertical().id_salt("page_scroll").auto_shrink([false, false]).show(ui, |ui| {
+			let at = ui.cursor().min;
+			let r = Rect::from_min_size(at, Vec2::new(ui.available_width(), view.height()));
+			let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("page"));
+			let h = page(&mut c, &mut back) - at.y;
+			ui.allocate_rect(Rect::from_min_size(at, Vec2::new(r.width(), h)), Sense::hover());
+			h
+		});
+		let h = r.inner;
+		r.middle_scroll(ui);
+		h
+	};
+	if (got - need).abs() > 0.5 {
+		ui.data_mut(|d| d.insert_temp(id, got));
+		ui.ctx().request_repaint();
+	}
+}
+
+/// Sepith in General: 15 points from the end of the column's longest caption to the field, the same everywhere; SE-Crossbell has a row of its own
+/// without Sepith Mass. `avail` is the room for the captions and fields of both columns, `size` is the caption font. Returns the caption
+/// widths together with this gap and the field width; when it is tight, first the fields become narrower (down to 37), then the captions.
+///
+/// Сепит «Общего»: от конца самой длинной подписи столбца до поля — 15, везде одинаково; в SE-Crossbell свой ряд без Sepith Mass.
+/// `avail` — место под подписи и поля обоих столбцов, `size` — шрифт подписей. Отдаёт ширины подписей вместе с этим промежутком и
+/// ширину поля; тесно — сначала уже поля (от 37), потом подписи.
+pub fn sepith_cols(ui: &Ui, names: &[&str], size: f32, avail: f32) -> ([f32; 2], f32) {
+	const GAP: f32 = 15.0;
+	let mut l = [0.0f32; 2];
+	for (k, t) in names.iter().enumerate() {
+		let w = ui.fonts(|f| f.layout_no_wrap(format!("{t}:"), f_num(size), Color32::WHITE).size().x).ceil();
+		l[k % 2] = l[k % 2].max(w + GAP);
+	}
+	let n = ((avail - l[0] - l[1]) / 2.0).floor().clamp(37.0, 70.0);
+	let k = ((avail - 2.0 * n) / (l[0] + l[1])).clamp(0.1, 1.0);
+	(l.map(|w| (w * k).floor()), n)
+}
+
+/// Height of the play time block (`play_time_block`).
+///
+/// Высота блока «Время игры» (`play_time_block`).
+pub const PLAY_TIME_H: f32 = 77.0;
+
+/// Play time at the bottom left of General, the same block in all the save editors: heading, caption and three fields of 70, a note below. `r` is
+/// the block's place (PLAY_TIME_H high), `(text, muted)` are the sheet's colours. Returns the new time (hours, minutes, seconds) if it was changed.
+///
+/// «Время игры» в нижнем левом углу «Общего» — один и тот же блок у всех редакторов сохранений: заголовок, подпись и три поля по 70, под
+/// ними примечание. `r` — место блока (высота PLAY_TIME_H), `(text, muted)` — цвета листа. Возвращает новое время (часы, минуты,
+/// секунды), если его изменили.
+pub fn play_time_block(ui: &mut Ui, r: Rect, (text, muted): (Color32, Color32), (mut h, mut m, mut s): (u32, u32, u32), hours_max: u32) -> Option<(u32, u32, u32)> {
+	const LABEL: f32 = 102.0;
+	const GAP: f32 = 8.0;
+	let (x, y) = (r.min.x, r.min.y);
+	let pt = ui.painter().clone();
+	pt.text(Pos2::new(x, y + 11.0), Align2::LEFT_CENTER, "Play time", f_semi(16.0), text);
+	pt.text(Pos2::new(x, y + 40.0), Align2::LEFT_CENTER, "Playtime:", f_num(13.0), muted);
+	let w = ((r.width() - LABEL - 2.0 * GAP) / 3.0).floor().min(70.0);
+	let mut changed = false;
+	for (i, (v, max, unit)) in [(&mut h, hours_max, " h"), (&mut m, 59, " min"), (&mut s, 59, " s")].into_iter().enumerate() {
+		let f = Rect::from_min_size(Pos2::new(x + LABEL + i as f32 * (w + GAP), y + 26.5), Vec2::new(w, 27.0));
+		let mut c = ui.new_child(egui::UiBuilder::new().max_rect(f).id_salt(("play_time", i)));
+		c.style_mut().override_font_id = Some(f_num(13.0));
+		c.spacing_mut().interact_size.y = f.height();
+		c.spacing_mut().button_padding = Vec2::new(2.0, 1.0);
+		changed |= c.add_sized(f.size(), egui::DragValue::new(v).range(0..=max).speed(drag_speed(max as f64)).clamp_existing_to_range(false).suffix(unit)).changed();
+	}
+	let note = "The game updates the time and difficulty in the slot description on the next save.";
+	let size = (12.0 * r.width() / text_w(ui, note, f_body(12.0)).max(1.0)).min(12.0);
+	pt.text(Pos2::new(x, y + 69.0), Align2::LEFT_CENTER, note, f_body(size), muted);
+	changed.then_some((h, m, s))
 }
 
 /// Checkbox with a label: the same mark as in the lists.
@@ -2054,6 +2208,48 @@ pub fn checkbox(ui: &mut Ui, p: &Pal, value: &mut bool, text: &str, size: f32, f
 	resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// All "max": every item gets its limit of the game.
+///
+/// «Всё «max»»: каждому предмету — его предел в игре.
+pub const ALL_MAX: u32 = u32::MAX;
+
+/// The row "Set all to: 0 / 1 / max" above the item grid; returns what was pressed (`ALL_MAX` is the limit).
+///
+/// Ряд «Поставить значение: Всё «0» / «1» / «max»» над сеткой предметов; отдаёт нажатое (`ALL_MAX` — предел).
+pub fn set_all_buttons(ui: &mut Ui, p: &Pal, vals: &[u32], enabled: bool) -> Option<u32> {
+	let mut hit = None;
+	ui.horizontal(|ui| {
+		ui.label(egui::RichText::new("Set value:").font(f_body(13.0)).color(p.muted));
+		for &n in vals {
+			let what = if n == ALL_MAX { "max".to_string() } else { n.to_string() };
+			let r = small_button(ui, p, &format!("All “{what}”"), None, 26.0, enabled, p.text);
+			let r = if n == ALL_MAX { r.on_hover_text("Each item gets its limit in the game; a larger amount stays as it is") } else { r };
+			if r.clicked() {
+				hit = Some(n);
+			}
+		}
+	});
+	hit
+}
+
+/// How many of an item the "Set all to" button gives: no more than its limit; "max" is the limit, but not less than there already is.
+///
+/// Сколько поставить предмету кнопкой «Всё …»: не больше его предела; «max» — предел, но не меньше того, что есть.
+pub fn set_all_value(n: u32, limit: u32, have: u32) -> u32 {
+	if n == ALL_MAX { limit.max(have) } else { n.min(limit) }
+}
+
+/// Number of the items.….all command: "max" or 0…top.
+///
+/// Число команды items.….all: «max» или 0…top.
+pub fn all_value(s: &str, top: u32) -> Result<u32, String> {
+	let t = s.trim();
+	if t.eq_ignore_ascii_case("max") {
+		return Ok(ALL_MAX);
+	}
+	t.parse::<u32>().ok().filter(|&n| n <= top).ok_or_else(|| format!("“{s}” — a number from 0 to {top} or max is needed"))
+}
+
 /// Theme button: "Dark theme" + moon / "Light theme" + sun.
 ///
 /// Кнопка темы: «Тёмная тема» + луна / «Светлая тема» + солнце.
@@ -2062,20 +2258,16 @@ pub fn theme_button(ui: &mut Ui, p: &Pal, h: f32) -> Response {
 	small_button(ui, p, t, Some(i), h, true, p.text)
 }
 
-
-pub fn window_title(ctx: &egui::Context, ru: &str, en: &str) {
-	let want = en;
-	let id = egui::Id::new("window_title_shown");
-	if ctx.data(|d| d.get_temp::<String>(id)).as_deref() != Some(want) {
-		ctx.data_mut(|d| d.insert_temp(id, want.to_string()));
-		ctx.send_viewport_cmd(egui::ViewportCommand::Title(want.to_string()));
-	}
-}
-
+/// Interface language from the "lang" setting.
+///
+/// Язык интерфейса из настройки «lang».
 pub fn load_ui_lang(lang: Option<&str>) {
 	set_ui_en(lang == Some("en"));
 }
 
+/// Value of the "lang" setting for the current interface language.
+///
+/// Значение настройки «lang» для текущего языка интерфейса.
 pub fn ui_lang() -> &'static str {
 	"en"
 }
@@ -2116,125 +2308,6 @@ pub fn combo(ui: &mut Ui, p: &Pal, id: &str, items: &[String], sel: &mut usize, 
 					}
 			}
 		}).middle_scroll(ui);
-	});
-	changed
-}
-
-/// File list of the Compare programs: tables by their game names with t_ (no extension), then all JSON files by the
-/// game's folders (scena, battle…), anything else in its own group; the line count on the right; a name filter on top.
-/// `files` is (file key, line count) in data order; `sel` is 0 for nothing, otherwise the index in `files` + 1.
-/// Returns true if another file was chosen.
-///
-/// Список «Файл» Сверок: таблицы — именами из игры с t_ (без расширения), ниже все JSON по
-/// папкам игры (scena, battle…), остальное — своей группой; справа — сколько строк; сверху — фильтр по имени.
-/// `files` — (ключ файла, строк), по порядку данных; `sel` — 0 ничего не выбрано, иначе номер в `files` + 1.
-/// true — выбран другой файл.
-pub fn file_picker(ui: &mut Ui, p: &Pal, id: &str, files: &[(String, usize)], sel: &mut usize, width: f32, height: f32) -> bool {
-	let font = f_body(13.0);
-	let mut changed = false;
-	let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-	let popup_id = ui.id().with(id).with("files");
-	let filter_id = popup_id.with("filter");
-	let open = ui.memory(|m| m.is_popup_open(popup_id));
-	ui.painter().rect(rect, 7, p.surface, Stroke::new(1.0_f32, if open { p.accent } else { p.div }), StrokeKind::Inside);
-	let short = |k: &str| -> String {
-		let name = k.rsplit('/').next().unwrap_or(k);
-		if is_table(k) { name.rsplit_once('.').map_or(name, |(a, _)| a).to_string() } else { name.to_string() }
-	};
-	fn is_table(k: &str) -> bool {
-		let name = k.rsplit('/').next().unwrap_or(k);
-		k.starts_with("table") || (name.starts_with("t_") && !k.ends_with(".yaml"))
-	}
-	let group = |k: &str| -> String {
-		if is_table(k) {
-			"Tables".to_string()
-		} else if k.ends_with(".json") {
-			format!("JSON · {}", k.split('/').next().unwrap_or(""))
-		} else {
-			"Other".to_string()
-		}
-	};
-	let label = files.get(sel.wrapping_sub(1)).map(|(k, n)| format!("{}  ({n})", short(k)));
-	let r = Rect::from_min_max(Pos2::new(rect.min.x + 12.0, rect.min.y), Pos2::new(rect.max.x - 28.0, rect.max.y));
-	match &label {
-		Some(t) => paint_text_clipped(ui, r, t, font.clone(), p.text, Align2::LEFT_CENTER),
-		None => paint_text_clipped(ui, r, "choose a table or file", font.clone(), p.muted, Align2::LEFT_CENTER),
-	}
-	let c = Pos2::new(rect.max.x - 15.0, rect.center().y);
-	ui.painter().add(egui::Shape::line(vec![Pos2::new(c.x - 4.0, c.y - 2.0), Pos2::new(c.x, c.y + 2.0), Pos2::new(c.x + 4.0, c.y - 2.0)], Stroke::new(1.5_f32, p.text)));
-	if resp.clicked() {
-		ui.memory_mut(|m| m.toggle_popup(popup_id));
-	}
-	let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-	let mut order: Vec<(String, Vec<usize>)> = Vec::new();
-	for (i, (k, _)) in files.iter().enumerate() {
-		let g = group(k);
-		match order.iter_mut().find(|x| x.0 == g) {
-			Some(x) => x.1.push(i),
-			None => order.push((g, vec![i])),
-		}
-	}
-	let rank = |g: &str| if g == "Tables" { (0, String::new()) } else if g == "JSON · scena" { (1, String::new()) } else if g.starts_with("JSON") { (2, g.to_string()) } else { (3, g.to_string()) };
-	order.sort_by_key(|x| rank(&x.0));
-	for g in &mut order {
-		g.1.sort_by_key(|&i| short(&files[i].0));
-	}
-	egui::popup::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-		let pw = width.max(480.0) - 12.0;
-		ui.set_width(pw);
-		let mut q: String = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
-		search_box(ui, p, "file_filter", &mut q, "filter: start typing a name", pw, 30.0, p.surface);
-		let te_id = ui.id().with("file_filter");
-		if !ui.memory(|m| m.has_focus(te_id)) && q.is_empty() {
-			ui.memory_mut(|m| m.request_focus(te_id));
-		}
-		ui.data_mut(|d| d.insert_temp(filter_id, q.clone()));
-		let ql = q.trim().to_lowercase();
-		ui.add_space(4.0);
-		let open_id = popup_id.with("open");
-		let mut opened: std::collections::HashSet<String> = ui.data(|d| d.get_temp(open_id)).unwrap_or_else(|| files.get(sel.wrapping_sub(1)).map(|(k, _)| group(k)).into_iter().collect());
-		egui::ScrollArea::vertical().id_salt("file_list").auto_shrink([false, false]).max_height(600.0).show(ui, |ui| {
-			for (g, list) in &order {
-				let shown: Vec<usize> = list.iter().copied().filter(|&i| ql.is_empty() || short(&files[i].0).to_lowercase().contains(&ql)).collect();
-				if shown.is_empty() {
-					continue;
-				}
-				let is_open = !ql.is_empty() || opened.contains(g);
-				let (hr, hresp) = ui.allocate_exact_size(Vec2::new(pw - 14.0, 28.0), Sense::click());
-				if hresp.hovered() {
-					ui.painter().rect_filled(hr, 6, p.div2);
-				}
-				ui.painter().text(Pos2::new(hr.min.x + 6.0, hr.center().y + 1.0), Align2::LEFT_CENTER, format!("{} {g}  {}", if is_open { "▾" } else { "▸" }, shown.len()), f_semi(12.5), if hresp.hovered() { p.text } else { p.muted });
-				ui.painter().line_segment([Pos2::new(hr.min.x, hr.max.y - 0.5), Pos2::new(hr.max.x, hr.max.y - 0.5)], Stroke::new(1.0_f32, p.div));
-				if hresp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && ql.is_empty() {
-					if !opened.remove(g) {
-						opened.insert(g.clone());
-					}
-				}
-				if !is_open {
-					continue;
-				}
-				for i in shown {
-					let tw = pw - 14.0;
-					let (r, rr) = ui.allocate_exact_size(Vec2::new(tw, 26.0), Sense::click());
-					let on = *sel == i + 1;
-					if rr.hovered() || on {
-						ui.painter().rect_filled(r, 6, if rr.hovered() { p.sel } else { p.div2 });
-					}
-					paint_text_clipped(ui, Rect::from_min_max(Pos2::new(r.min.x + 10.0, r.min.y), Pos2::new(r.max.x - 70.0, r.max.y)), &short(&files[i].0), font.clone(), p.text, Align2::LEFT_CENTER);
-					ui.painter().text(Pos2::new(r.max.x - 10.0, r.center().y), Align2::RIGHT_CENTER, files[i].1.to_string(), f_body(12.0), p.muted);
-					let rr = rr.on_hover_text(&files[i].0).on_hover_cursor(egui::CursorIcon::PointingHand);
-					if rr.clicked() {
-						if !on {
-							*sel = i + 1;
-							changed = true;
-						}
-						ui.memory_mut(|m| m.close_popup());
-					}
-				}
-			}
-		}).middle_scroll(ui);
-		ui.data_mut(|d| d.insert_temp(open_id, opened));
 	});
 	changed
 }
@@ -2350,89 +2423,6 @@ pub fn set_dialog_owner(cc: &eframe::CreationContext) {
 	let _ = cc;
 }
 
-/// Windows notification when a long job is done: a toast at the bottom right with a sound, and the taskbar button
-/// flashes while the window is not focused. The tray icon is removed after 20 seconds.
-///
-/// Уведомление Windows по окончании долгой работы: всплывает справа внизу
-/// со звуком, кнопка программы на панели задач мигает, пока окно не в фокусе. Значок в трее —
-/// на 20 секунд, потом убирается сам.
-pub fn notify_done(title: &str, text: &str) {
-	#[cfg(windows)]
-	{
-		use windows_sys::Win32::UI::Shell::{ExtractIconW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIIF_LARGE_ICON, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW};
-		use windows_sys::Win32::UI::WindowsAndMessaging::{FlashWindowEx, DestroyIcon, FLASHWINFO, FLASHW_TIMERNOFG, FLASHW_TRAY};
-		let hwnd = MAIN_HWND.load(std::sync::atomic::Ordering::Relaxed);
-		if hwnd == 0 {
-			return;
-		}
-		let wide = |s: &str, out: &mut [u16]| {
-			let n = out.len() - 1;
-			for (d, c) in out.iter_mut().zip(s.encode_utf16().take(n)) {
-				*d = c;
-			}
-		};
-		let exe: Vec<u16> = std::env::current_exe().unwrap_or_default().as_os_str().encode_wide_null();
-		let (title, text) = (title.to_string(), text.to_string());
-		std::thread::spawn(move || unsafe {
-			let mut nd: NOTIFYICONDATAW = std::mem::zeroed();
-			nd.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
-			nd.hWnd = hwnd as _;
-			nd.uID = 0x4B54;
-			nd.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
-			nd.hIcon = ExtractIconW(std::ptr::null_mut(), exe.as_ptr(), 0);
-			nd.dwInfoFlags = NIIF_INFO | NIIF_LARGE_ICON;
-			wide(&title, &mut nd.szTip);
-			wide(&title, &mut nd.szInfoTitle);
-			wide(&text, &mut nd.szInfo);
-			Shell_NotifyIconW(NIM_DELETE, &nd);
-			Shell_NotifyIconW(NIM_ADD, &nd);
-			let fl = FLASHWINFO { cbSize: std::mem::size_of::<FLASHWINFO>() as u32, hwnd: hwnd as _, dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG, uCount: 0, dwTimeout: 0 };
-			FlashWindowEx(&fl);
-			std::thread::sleep(std::time::Duration::from_secs(20));
-			Shell_NotifyIconW(NIM_DELETE, &nd);
-			if !nd.hIcon.is_null() {
-				DestroyIcon(nd.hIcon);
-			}
-		});
-	}
-	#[cfg(not(windows))]
-	let _ = (title, text);
-}
-
-#[cfg(windows)]
-trait WideNull {
-	fn encode_wide_null(&self) -> Vec<u16>;
-}
-#[cfg(windows)]
-impl WideNull for std::ffi::OsStr {
-	fn encode_wide_null(&self) -> Vec<u16> {
-		use std::os::windows::ffi::OsStrExt;
-		self.encode_wide().chain([0]).collect()
-	}
-}
-
-#[cfg(windows)]
-struct Owner(isize);
-#[cfg(windows)]
-impl raw_window_handle::HasWindowHandle for Owner {
-	fn window_handle(&self) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
-		let h = std::num::NonZeroIsize::new(self.0).ok_or(raw_window_handle::HandleError::Unavailable)?;
-		let raw = raw_window_handle::RawWindowHandle::Win32(raw_window_handle::Win32WindowHandle::new(h));
-		Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(raw) })
-	}
-}
-#[cfg(windows)]
-impl raw_window_handle::HasDisplayHandle for Owner {
-	fn display_handle(&self) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
-		Ok(raw_window_handle::DisplayHandle::windows())
-	}
-}
-#[cfg(windows)]
-fn with_owner(d: rfd::FileDialog) -> rfd::FileDialog {
-	let h = MAIN_HWND.load(std::sync::atomic::Ordering::Relaxed);
-	if h != 0 { d.set_parent(&Owner(h)) } else { d }
-}
-
 /// Folder picker that shows the folder's contents: a file-open dialog with "This folder" in the name field, so Open
 /// takes the shown folder; a file can be chosen too. Returns an existing folder or file.
 ///
@@ -2481,126 +2471,6 @@ pub fn picked_path(p: PathBuf) -> Option<PathBuf> {
 	if p.exists() { Some(p) } else { p.parent().filter(|d| d.is_dir()).map(PathBuf::from) }
 }
 
-pub fn pick_folder(start: &str) -> Option<PathBuf> {
-	#[cfg(windows)]
-	{
-		let mut d = with_owner(rfd::FileDialog::new());
-		if std::path::Path::new(start).is_dir() {
-			d = d.set_directory(start);
-		}
-		d.pick_folder()
-	}
-	#[cfg(not(windows))]
-	{
-		let _ = start;
-		None
-	}
-}
-
-pub fn pick_files(start: &str, title: &str, filter_name: &str, exts: &[&str], multi: bool) -> Vec<PathBuf> {
-	#[cfg(windows)]
-	{
-		let mut d = with_owner(rfd::FileDialog::new()).set_title(title).add_filter(filter_name, exts).add_filter("All files", &["*"]);
-		if std::path::Path::new(start).is_dir() {
-			d = d.set_directory(start);
-		}
-		if multi { d.pick_files().unwrap_or_default() } else { d.pick_file().into_iter().collect() }
-	}
-	#[cfg(not(windows))]
-	{
-		let _ = (start, title, filter_name, exts, multi);
-		Vec::new()
-	}
-}
-
-pub fn name_line(path: &std::path::Path, name: &str) -> Option<usize> {
-	let src = std::fs::read_to_string(path).ok()?;
-	let q = serde_json::to_string(name).ok()?;
-	let q_inner = format!("\\{}\\\"", &q[..q.len() - 1]);
-	let hits: Vec<(usize, &str)> = src.lines().enumerate().filter(|(_, l)| l.contains(&q) || l.contains(&q_inner)).collect();
-	let set = |l: &str| ["name", "CharSetName", "display_name"].iter().any(|w| l.contains(w));
-	hits.iter().find(|(_, l)| set(l)).or(hits.first()).map(|(n, _)| n + 1)
-}
-
-#[cfg(windows)]
-fn base64(b: &[u8]) -> String {
-	const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-	let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
-	for ch in b.chunks(3) {
-		let n = (ch[0] as u32) << 16 | (*ch.get(1).unwrap_or(&0) as u32) << 8 | *ch.get(2).unwrap_or(&0) as u32;
-		for k in 0..4 {
-			s.push(if k <= ch.len() { T[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
-		}
-	}
-	s
-}
-
-/// Where Notepad++ is installed: the usual folders, otherwise the registry.
-/// VS Code: installed for the user (%LOCALAPPDATA%\Programs) or for everyone (Program Files).
-///
-/// Где установлен Notepad++: обычные папки, иначе запись в реестре.
-/// VS Code: установка для пользователя (%LOCALAPPDATA%\Programs) или для всех (Program Files).
-fn vs_code() -> Option<PathBuf> {
-	let mut c = Vec::new();
-	if let Some(d) = std::env::var_os("LOCALAPPDATA") {
-		c.push(PathBuf::from(d).join("Programs").join("Microsoft VS Code").join("Code.exe"));
-	}
-	for v in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
-		if let Some(d) = std::env::var_os(v) {
-			c.push(PathBuf::from(d).join("Microsoft VS Code").join("Code.exe"));
-		}
-	}
-	c.into_iter().find(|p| p.is_file())
-}
-
-fn notepad_pp() -> Option<PathBuf> {
-	let mut cands: Vec<PathBuf> = Vec::new();
-	for v in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
-		if let Some(d) = std::env::var_os(v) {
-			cands.push(PathBuf::from(d).join("Notepad++").join("notepad++.exe"));
-		}
-	}
-	if let Some(c) = cands.into_iter().find(|p| p.is_file()) {
-		return Some(c);
-	}
-	#[cfg(windows)]
-	{
-		use std::os::windows::ffi::{OsStrExt, OsStringExt};
-		use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
-		let key: Vec<u16> = std::ffi::OsStr::new(r"SOFTWARE\Notepad++").encode_wide().chain([0]).collect();
-		let mut buf = vec![0u16; 1024];
-		let mut size = (buf.len() * 2) as u32;
-		let r = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), std::ptr::null(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut size) };
-		if r != 0 {
-			return None;
-		}
-		let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-		let p = PathBuf::from(std::ffi::OsString::from_wide(&buf[..n])).join("notepad++.exe");
-		p.is_file().then_some(p)
-	}
-	#[cfg(not(windows))]
-	None
-}
-
-/// System "Save as" dialog (with an owner window, like pick_files). None if cancelled.
-///
-/// Системное окно «Сохранить как» (с владельцем, как pick_files). None — отменили.
-pub fn save_file(start: &str, title: &str, name: &str, filter_name: &str, exts: &[&str]) -> Option<PathBuf> {
-	#[cfg(windows)]
-	{
-		let mut d = with_owner(rfd::FileDialog::new()).set_title(title).set_file_name(name).add_filter(filter_name, exts);
-		if std::path::Path::new(start).is_dir() {
-			d = d.set_directory(start);
-		}
-		d.save_file()
-	}
-	#[cfg(not(windows))]
-	{
-		let _ = (start, title, name, filter_name, exts);
-		None
-	}
-}
-
 /// Window icon from a PNG embedded in the program (an accent-colored square if it can't be read).
 ///
 /// Значок окна из PNG, встроенного в программу (если не читается — квадрат цвета акцента).
@@ -2634,247 +2504,3 @@ pub fn window_icon() -> egui::IconData {
 	egui::IconData { rgba, width: n as u32, height: n as u32 }
 }
 
-/// Line of the project folder preview: depth, name, section (highlighted), a gray note on the right.
-///
-/// Строка предпросмотра папки проекта: глубина, имя, раздел (выделяется цветом), пояснение серым справа.
-pub struct TreeLine {
-	pub depth: u8,
-	pub name: String,
-	pub section: bool,
-	pub note: String,
-}
-
-/// Project folder preview (Folder structure step): folders with icons and indents; what doesn't fit becomes "… and N more".
-///
-/// Предпросмотр папки проекта (шаг «Структура папок»): папки со значками и отступами; что не влезло — «… и ещё N».
-pub fn paint_tree(ui: &Ui, p: &Pal, r: Rect, lines: &[TreeLine]) {
-	let painter = ui.painter();
-	painter.rect(r, 10, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
-	let lh = 22.0;
-	let fit = (((r.height() - 16.0) / lh).floor() as usize).max(1);
-	let show = if lines.len() > fit { fit - 1 } else { lines.len() };
-	let clip = painter.with_clip_rect(r.shrink(2.0));
-	let mut y = r.min.y + 8.0;
-	for l in &lines[..show] {
-		let x = r.min.x + 14.0 + l.depth as f32 * 22.0;
-		let cy = y + lh / 2.0;
-		paint_icon(ui, "folder", Rect::from_center_size(Pos2::new(x + 7.0, cy), Vec2::splat(15.0)), if l.section { p.accent } else { p.muted });
-		let g = clip.text(Pos2::new(x + 22.0, cy), Align2::LEFT_CENTER, &l.name, if l.section { f_semi(13.5) } else { f_body(13.5) }, if l.section { p.accent } else { p.text });
-		if !l.note.is_empty() {
-			clip.text(Pos2::new(g.max.x + 10.0, cy), Align2::LEFT_CENTER, &l.note, f_body(12.5), p.muted);
-		}
-		y += lh;
-	}
-	if lines.len() > show {
-		clip.text(Pos2::new(r.min.x + 36.0, y + lh / 2.0), Align2::LEFT_CENTER, format!("… and {} more", lines.len() - show), f_body(12.5), p.muted);
-	}
-}
-
-/// Right-click menu of a text field: Cut / Copy / Paste / Select all.
-/// `text` is the field content; a read-only field (`edit` = false) has only Copy and Select all.
-/// Returns true if the text changed (paste or cut).
-///
-/// Меню правой кнопки у текстового поля: «Вырезать / Копировать / Вставить / Выделить всё».
-/// `text` — содержимое поля; у поля только для чтения (`edit` = false) — «Копировать» и «Выделить всё».
-/// Возвращает true, если текст изменился (вставка или вырезание).
-pub fn text_menu(resp: &Response, id: egui::Id, text: &mut String, edit: bool) -> bool {
-	{
-		let ctx = &resp.ctx;
-		let keep = id.with("rmb_keep");
-		if let Some(mut st) = egui::TextEdit::load_state(ctx, id) {
-			if ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) && resp.hovered() {
-				if let Some(r) = ctx.data(|d| d.get_temp::<Option<egui::text::CCursorRange>>(keep)).flatten() {
-					st.cursor.set_char_range(Some(r));
-					st.store(ctx, id);
-				}
-			} else {
-				let r = st.cursor.char_range();
-				ctx.data_mut(|d| d.insert_temp(keep, r));
-			}
-		}
-	}
-	let mut out: Option<(String, usize)> = None;
-	let cur: &str = text;
-	resp.context_menu(|ui| {
-		let ctx = ui.ctx().clone();
-		if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-			ui.close_menu();
-			return;
-		}
-		let mut st = egui::TextEdit::load_state(&ctx, id).unwrap_or_default();
-		let chars: Vec<char> = cur.chars().collect();
-		let (a, b) = st.cursor.char_range().map_or((chars.len(), chars.len()), |r| {
-			let (x, y) = (r.primary.index.min(chars.len()), r.secondary.index.min(chars.len()));
-			(x.min(y), x.max(y))
-		});
-		let sel: String = chars[a..b].iter().collect();
-		let item = |ui: &mut Ui, t: &str, on: bool| ui.add_enabled(on, egui::Button::new(t).frame(false)).clicked();
-		if edit && item(ui, "Cut", a < b) {
-			ctx.copy_text(sel.clone());
-			out = Some((chars[..a].iter().chain(&chars[b..]).collect(), a));
-			ui.close_menu();
-		}
-		if item(ui, "Copy", a < b || !edit) {
-			ctx.copy_text(if a < b { sel.clone() } else { cur.to_string() });
-			ui.close_menu();
-		}
-		if edit && item(ui, "Paste", true) {
-			if let Some(clip) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
-				let clip = clip.replace(['\r', '\n'], " ");
-				let n = clip.chars().count();
-				out = Some((chars[..a].iter().copied().chain(clip.chars()).chain(chars[b..].iter().copied()).collect(), a + n));
-			}
-			ui.close_menu();
-		}
-		if item(ui, "Select all", !chars.is_empty()) {
-			st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(chars.len()))));
-			ctx.memory_mut(|m| m.request_focus(id));
-			st.store(&ctx, id);
-			ui.close_menu();
-		}
-	});
-	let Some((new, at)) = out else { return false };
-	*text = new;
-	let ctx = &resp.ctx;
-	let mut st = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
-	st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(at))));
-	st.store(ctx, id);
-	true
-}
-
-pub struct TtfKind {
-	pub atlas: bool,
-	pub sjis: bool,
-	pub font_exts: &'static [&'static str],
-}
-
-pub struct TtfJob {
-	pub font: PathBuf,
-	pub atlas: PathBuf,
-	pub ttf: PathBuf,
-	pub chars: String,
-	pub sjis: bool,
-}
-
-#[derive(Default)]
-pub struct TtfPage {
-	pub font: String,
-	pub atlas: String,
-	pub ttf: String,
-	pub chars: usize,
-	pub own: String,
-	pub sjis: bool,
-	rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
-	pub last: Option<(bool, String)>,
-}
-
-impl TtfPage {
-	pub fn load(st: &Settings) -> TtfPage {
-		TtfPage {
-			font: st.get_or("ttf_font", "").into(),
-			atlas: st.get_or("ttf_atlas", "").into(),
-			ttf: st.get_or("ttf_file", "").into(),
-			chars: st.get_or("ttf_chars", "0").parse().unwrap_or(0).min(2),
-			own: st.get_or("ttf_own", "").into(),
-			sjis: st.get("ttf_sjis") == Some("1"),
-			..Default::default()
-		}
-	}
-	pub fn save(&self, st: &mut Settings) {
-		st.set("ttf_font", &self.font);
-		st.set("ttf_atlas", &self.atlas);
-		st.set("ttf_file", &self.ttf);
-		st.set("ttf_chars", &self.chars.to_string());
-		st.set("ttf_own", &self.own);
-		st.set("ttf_sjis", if self.sjis { "1" } else { "0" });
-	}
-	pub fn busy(&self) -> bool {
-		self.rx.is_some()
-	}
-	pub fn spawn(&mut self, ctx: &egui::Context, f: impl FnOnce() -> Result<String, String> + Send + 'static) {
-		let (tx, rx) = std::sync::mpsc::channel();
-		let ctx = ctx.clone();
-		std::thread::spawn(move || {
-			let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("internal program error".into()));
-			let _ = tx.send(r);
-			ctx.request_repaint();
-		});
-		self.rx = Some(rx);
-		self.last = None;
-	}
-	pub fn poll(&mut self) -> Option<Result<String, String>> {
-		let r = self.rx.as_ref()?.try_recv().ok()?;
-		self.rx = None;
-		self.last = Some((r.is_ok(), match &r { Ok(s) | Err(s) => s.clone() }));
-		Some(r)
-	}
-	pub fn out_dir(&self) -> String {
-		std::path::Path::new(self.font.trim()).parent().map(|d| d.display().to_string()).unwrap_or_default()
-	}
-	fn job(&self, k: &TtfKind) -> Result<TtfJob, String> {
-		let path = |s: &str, what: &str| {
-			let p = PathBuf::from(s.trim().trim_matches('"'));
-			if s.trim().is_empty() { Err(format!("{} {what}", "Not chosen:")) } else if !p.is_file() { Err(format!("{} {}", "No file", p.display())) } else { Ok(p) }
-		};
-		let font = path(&self.font, "game font")?;
-		let ttf = path(&self.ttf, ".ttf font")?;
-		let atlas = if !k.atlas {
-			PathBuf::new()
-		} else if self.atlas.trim().is_empty() && let Some(a) = guess_atlas(&font) {
-			a
-		} else {
-			path(&self.atlas, "glyph atlas")?
-		};
-		let chars = match self.chars {
-			0 => "ru".to_string(),
-			1 => "all".to_string(),
-			_ if self.own.trim().is_empty() => return Err("Type your letters".into()),
-			_ => self.own.clone(),
-		};
-		Ok(TtfJob { font, atlas, ttf, chars, sjis: k.sjis && self.sjis })
-	}
-}
-
-fn guess_atlas(font: &std::path::Path) -> Option<PathBuf> {
-	let stem = font.file_stem()?.to_string_lossy().trim_end_matches("_ttf").to_string();
-	let same = font.with_file_name(format!("{stem}.png"));
-	if same.is_file() {
-		return Some(same);
-	}
-	let mut root = font.parent()?;
-	for _ in 0..6 {
-		root = root.parent()?;
-		let mut found = None;
-		let mut stack = vec![root.to_path_buf()];
-		let mut seen = 0;
-		while let Some(d) = stack.pop() {
-			seen += 1;
-			if seen > 4000 {
-				break;
-			}
-			for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-				let p = e.path();
-				if p.is_dir() {
-					stack.push(p);
-				} else if p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&format!("{stem}.png"))) {
-					let en = p.parent().and_then(|x| x.file_name()).is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("image_en"));
-					if en || found.is_none() {
-						found = Some(p.clone());
-					}
-				}
-			}
-		}
-		if found.is_some() {
-			return found;
-		}
-	}
-	None
-}
-
-
-pub fn ttf_help() -> (&'static str, &'static str) {
-	(
-		"Font from .ttf",
-		"Letters are drawn in FontCreator and saved as .ttf / .otf. Choose the game font (from the game or the project folder), the .ttf and — if needed — the glyph atlas. The program fits the letters to the game font: capitals as tall as the Latin “H”, on the same baseline — and saves a new “_ttf” font next to the game font, for the game and the books editor. Letters with the same codes are replaced, the rest stay as in the game.",
-	)
-}

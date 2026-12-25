@@ -96,6 +96,11 @@ pub struct Profile {
 	///
 	/// записи, которыми управляет игрок (остальные пустые)
 	pub playable: &'static [usize],
+	/// script flags: bit f % 8 of the byte flags + f / 8; the New Game+ flag (the game's debug scenes call it "subsequent playthrough")
+	///
+	/// флаги сценария: бит f % 8 байта flags + f / 8; флаг новой игры+ (отладочные сцены игры подписывают его «subsequent playthrough»)
+	pub flags: usize,
+	pub ng_flag: usize,
 	/// level limit
 	///
 	/// предел уровня
@@ -171,6 +176,8 @@ pub static ZERO: Profile = Profile {
 	difficulty: 0x1EF91,
 	master_quartz: false,
 	playable: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+	flags: 0x1AC2C,
+	ng_flag: 724,
 	max_level: 50,
 	dp: 0x19BA8,
 	battle: 0x1EF9C,
@@ -219,6 +226,8 @@ pub static AZURE: Profile = Profile {
 	difficulty: 0x1F36D,
 	master_quartz: true,
 	playable: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+	flags: 0x1B008,
+	ng_flag: 263,
 	max_level: 150,
 	dp: 0x19C1C,
 	battle: 0x1F378,
@@ -956,6 +965,20 @@ pub struct Notes {
 	///
 	/// записи System Record про узы: (номер записи rid, чей байт уз) — внизу вкладки у них сердца, как в игре
 	pub bond_rec: &'static [(u32, usize)],
+}
+
+/// New Game+: the flag of the save the scripts look at (places and quests of the second playthrough).
+///
+/// Новая игра+ — флаг сохранения, на который смотрят сцены (места и задания второго прохождения).
+pub fn ng_plus(g: &Profile, d: &[u8]) -> bool {
+	d.get(g.flags + g.ng_flag / 8).is_some_and(|b| b >> (g.ng_flag % 8) & 1 == 1)
+}
+
+pub fn set_ng_plus(g: &Profile, d: &mut [u8], on: bool) {
+	if let Some(b) = d.get_mut(g.flags + g.ng_flag / 8) {
+		let bit = 1u8 << (g.ng_flag % 8);
+		*b = if on { *b | bit } else { *b & !bit };
+	}
 }
 
 /// Zero: bond points of Elie, Tio, Randy from 0x1AF59 (= system[101..103] of the scripts), a heart is 5 points, 13 hearts;

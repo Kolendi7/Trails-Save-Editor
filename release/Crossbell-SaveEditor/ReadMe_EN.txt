@@ -23,21 +23,26 @@ Trails from Zero · Trails to Azure (PC, Steam)
      PC). You can also drop a savedata.dat file onto the window.
   3. Select a slot on the left: dataNNNN, chapter, location and play time.
   4. Tabs:
-     • «General» — mira; Detective Notebook: DP and the detective rank (calculated from DP);
-       sepith (Earth, Water, Fire, Wind, Time, Space, Mirage); Combat Notebook (battles fought,
-       victories and more); play time; difficulty;
-     • «Party» — cards in three zones: «In battle» (4 slots), «Reserve» (up to 4), «Can be added»
-       (characters who have joined). Drag a card onto another one, or click two cards, to swap them;
+     • «General» — Lloyd's notebook as a spread: on the left the Detective Notebook (DP and the
+       detective rank, calculated from DP), mira and tokens, difficulty, sepith (Earth, Water, Fire,
+       Wind, Time, Space, Mirage), play time, the New Game+ tick (turns a normal save into a «second
+       playthrough»: the Finale opens what a normal game doesn't have — the request Strange Phenomenon
+       in the Geofront in Zero, the Scarlet Wetlands and locked passages in Azure); on the right the Combat Notebook (battles fought,
+       victories and more) and the Fishing Notebook (fishing duel medals in Azure — click to set
+       or remove);
+     • «Party» — cards in three lists: «In party» (4 slots), «Reserve» (up to 4), «Can be added»
+       (everyone the player controls). Drag a card onto another one, or click two cards, to swap them;
        drag a card into «Can be added» to remove it from the party. Guests (KeA, Renne…) are added
-       and removed by the story;
+       and removed by the story.
+       Click a list title («In party», «Reserve»…) to collapse it;
      • «Items» — the same categories as in the game, with icons and search by name. Untick «In inventory»
-       to add an item you don't have. «All "0" / "1" / "99"» — applies to every visible item at once;
+       to add an item you don't have. «All "0" / "1" / "max"» (max — the item's limit in the game) — applies to every visible item at once;
      • «Combat» — Combat Notebook; «System Record» — the game's records;
      • «Fishing» — Fishing Note: what is caught, the record and how many times; pale text — where and with what
        to catch it. Azure also has the TOP page with medals (a medal is both the duel victory and the item).
   5. «Save to this slot» — writes the changes to the selected slot. Before that, the slot is copied to the
      «Backups» folder next to the program — you can restore it from there.
-     «Save to new slot» — writes the edited save to the first free slot; the selected one stays as it was.
+     «Save to new slot» — writes the edited save to a slot you choose (the first free one is suggested); the selected one stays as it was.
      «Discard changes» — reverts everything to how it was when the slot was opened.
 
   Close the game or return to the title screen before writing: the game keeps its slots open.

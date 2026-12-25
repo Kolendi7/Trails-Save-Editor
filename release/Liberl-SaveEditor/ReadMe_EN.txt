@@ -20,10 +20,16 @@ Unofficial fan tool. Keep backups of your saves.
   General  — mira, Bracer Notebook (Total BP and rank), sepith, combat records, play time, difficulty.
              The game updates the time and difficulty in the slot description on the next save.
              The rank follows Total BP.
+             The New Game+ tick — a «second playthrough»: tutorials are skipped. Enemy levels stay as they are.
   Party    — party order: drag a card, or click two cards to swap them;
-             "Can be added" lists who is not in the party. Level, EXP, HP, EP, CP of the characters.
+              Click a list title («In party», «Reserve»…) to collapse it.
+             Some characters (◆) are hidden; show them and the character IDs in "About".
+             "⚠ guest" — the game may crash with them in the party, test on a new slot.
+             Level, EXP, HP, EP, CP of the characters.
+             Someone who hasn't joined yet gets Estelle's level with the EXP and stats the game would give.
   Items    — the amount of any item, by the game's Item menu tabs, with the game's icons.
              Untick "In inventory" to add a new item. Click a name for its description.
+             «All "max"» gives every visible item its limit in the game.
              Internal items (◆) are hidden; show them in "About".
   Enemies — Enemy List: the tick logs an enemy.
   Fishing  — Sky 2nd: what is caught, how many, the record and rank A; Fish Caught — totals and rods.
@@ -33,7 +39,8 @@ Unofficial fan tool. Keep backups of your saves.
 
 ──────────────────────────────── SAFETY
 
-  • Before writing, the slot is copied to LiberlSaveEditor_backup next to the save folder.
+  • Before writing, the slot is copied to the «Backups» folder next to the program (game, slot, date and time).
+    Older copies are still in LiberlSaveEditor_backup next to the save folder.
   • The save checksum is recalculated.
   • Unsaved changes: the program asks before switching slots or closing.
   • The slot list refreshes by itself when the save folder changes.

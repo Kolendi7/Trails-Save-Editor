@@ -153,10 +153,6 @@ pub mod db1 {
 	/// кого можно поставить в отряд (номер t_name, запись): восемь основных и гости, которыми управляет игрок —
 	/// Elaine, Shizuna, Yin (Rixia), Van/Grendel (записи сверены по оружию в save077/078/033)
 	pub const ADDABLE: [(u32, usize); 12] = [(0, 0), (1, 1), (2, 2), (3, 3), (6, 4), (4, 5), (10, 6), (5, 7), (11, 13), (12, 16), (62, 15), (15, 20)];
-	/// guests the game controls in battle (t_name numbers): Walter 7, Zin 8, Kurogane 13, Lucrezia 14, Fie 63, Cao 107
-	///
-	/// гости, которыми в бою управляет игра (номера t_name): Walter 7, Zin 8, Kurogane 13, Lucrezia 14, Fie 63, Cao 107
-	pub const NPC_GUESTS: [u32; 6] = [7, 8, 13, 14, 63, 107];
 	/// fields of a character record (u32 in order): level, EXP, HP, max HP, EP, max EP, CP, max CP, stats
 	/// (checked against the Status screen: Van's 115 SPD, 36 AGL, 68 DEX, 18 MOV are in exactly this order in the record)
 	///
@@ -302,21 +298,17 @@ pub mod db2 {
 		(24, 3), (25, 1), (28, 3), (26, 3), (29, 3), (30, 4), (32, 4), (31, 2), (33, 5), (40, 4), (44, 4), (45, 4), (41, 4), (46, 4), (42, 4), (47, 4),
 		(43, 4), (48, 4), (50, 4), (51, 4), (52, 4),
 	];
-	/// who is in a record (t_name number), by weapon in save080: 17 is Grendel, 18-24 are guests controlled by the game
+	/// whose record it is (t_name number), by the weapon: 17: Grendel, 18–24: guests controlled by the game; 25: Bracer Xiaoling
 	///
-	/// кто в записи (номер t_name) — по оружию в save080: 17 — Grendel, 18–24 — гости под управлением игры
+	/// кто в записи (номер t_name) — по оружию: 17 — Grendel, 18–24 — гости под управлением игры; 25 — Bracer Xiaoling
 	pub const RECORD_CHR: [Option<u32>; 26] = [
 		Some(0), Some(1), Some(2), Some(3), Some(6), Some(4), Some(10), Some(11), Some(9), Some(19), Some(12), Some(17), Some(18), Some(151), Some(152), Some(8),
-		Some(63), Some(15), Some(7), Some(14), Some(149), Some(13), Some(159), Some(158), Some(104), None,
+		Some(63), Some(15), Some(7), Some(14), Some(149), Some(13), Some(159), Some(158), Some(104), Some(5350),
 	];
 	/// whom the game puts in the party (t_name number, record), as in Party Lineup
 	///
 	/// кого игра ставит в отряд (номер t_name, запись) — как в Party Lineup
 	pub const ADDABLE: [(u32, usize); 17] = [(0, 0), (1, 1), (2, 2), (3, 3), (6, 4), (4, 5), (10, 6), (11, 7), (9, 8), (19, 9), (12, 10), (17, 11), (18, 12), (151, 13), (152, 14), (8, 15), (63, 16)];
-	/// guests the game controls in battle (t_name numbers)
-	///
-	/// гости, которыми в бою управляет игра (номера t_name)
-	pub const NPC_GUESTS: [u32; 8] = [7, 14, 149, 13, 159, 158, 104, 15];
 	/// portraits and item icons in data.dat
 	///
 	/// портреты и значки предметов в data.dat
@@ -349,7 +341,7 @@ pub mod hz {
 	/// number of character records
 	///
 	/// число записей персонажей
-	pub const CHAR_COUNT: usize = 40;
+	pub const CHAR_COUNT: usize = 62;
 	/// item counts: u16 at ITEMS + number x 4, byte +2 holds flags
 	///
 	/// количество предметов: u16 по ITEMS + номер × 4, байт +2 — флаги
@@ -427,25 +419,25 @@ pub mod hz {
 		(27, 2), (28, 3), (29, 4), (30, 2), (31, 3), (32, 4), (33, 4), (34, 2), (65, 3), (35, 1), (53, 3), (55, 3), (56, 3), (61, 3),
 		(63, 3),
 	];
-	/// who is in a record (by weapon in save060): 8 is Grendel, 26-31 and 33-38 are guests and NPCs
+	/// whose record it is (by the weapon): 8: Grendel, 26–31 and 33–38: guests and NPCs; 31: Senator Ryan, 33: Mint the Mechanic, 38: Bracer
+	/// Regina; 59–61: the combat machines Tyrfing S, Tyrfing X and AF Excalibur (the number is in the record itself, u32 before the level)
 	///
-	/// кто в записи (по оружию в save060): 8 — Grendel, 26–31 и 33–38 — гости и NPC
-	pub const RECORD_CHR: [Option<u32>; 40] = [
+	/// кто в записи (по оружию): 8 — Grendel, 26–31 и 33–38 — гости и NPC; 31 — Senator Ryan, 33 — Mint the Mechanic, 38 — Bracer Regina;
+	/// 59–61 — боевые машины Tyrfing S, Tyrfing X и AF Excalibur (номер лежит в самой записи, u32 перед уровнем)
+	pub const RECORD_CHR: [Option<u32>; 62] = [
 		Some(0), Some(1), Some(2), Some(3), Some(6), Some(4), Some(10), Some(5), Some(15), Some(8), Some(11), Some(9), Some(17), Some(18), Some(20), Some(21),
 		Some(22), Some(24), Some(23), Some(63), Some(62), Some(19), Some(12), Some(152), Some(151), Some(159), Some(7), Some(104), Some(14), Some(149), Some(160),
-		None, Some(169), None, Some(106), Some(173), Some(119), Some(107), None, None,
+		Some(5850), Some(169), Some(183), Some(106), Some(173), Some(119), Some(107), Some(5258), None,
+		None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None,
+		Some(98), Some(99), Some(97),
 	];
-	/// whom the game puts in the party (t_name number, record), as in Party Lineup of save060
+	/// those the game puts in the party (t_name number, record), as in Party Lineup. Towa (169) and Lapis (173) are not there: in all the saves they have the mark 262, an Extra seat, they can't be put in battle
 	///
-	/// кого игра ставит в отряд (номер t_name, запись) — как в Party Lineup save060
-	pub const ADDABLE: [(u32, usize); 26] = [
+	/// кого игра ставит в отряд (номер t_name, запись) — как в Party Lineup. Towa (169) и Lapis (173) — нет: у них во всех сохранениях отметка 262 — место Extra, в бой их не поставить
+	pub const ADDABLE: [(u32, usize); 24] = [
 		(0, 0), (3, 3), (11, 10), (12, 22), (4, 5), (10, 6), (6, 4), (20, 14), (21, 15), (22, 16), (17, 12), (18, 13), (24, 17), (23, 18), (151, 24), (152, 23),
-		(63, 19), (8, 9), (5, 7), (62, 20), (1, 1), (19, 21), (2, 2), (159, 25), (169, 32), (173, 35),
+		(63, 19), (8, 9), (5, 7), (62, 20), (1, 1), (19, 21), (2, 2), (159, 25),
 	];
-	/// guests the game controls in battle (t_name numbers)
-	///
-	/// гости, которыми в бою управляет игра (номера t_name)
-	pub const NPC_GUESTS: [u32; 10] = [7, 104, 14, 149, 160, 106, 119, 107, 9, 15];
 	/// portraits and item icons in data.dat
 	///
 	/// портреты и значки предметов в data.dat
@@ -527,13 +519,17 @@ pub struct Profile {
 	///
 	/// состав отряда: u16 номера t_name до 0xFFFF
 	pub lineup: usize,
-	/// Daybreak II, Horizon: there are several parties: (where the u32 number of the current one is, start of the parties, step);
-	/// party = start + number x step. Horizon (11): 0 Van, 1 Rean, 2 Kevin, 8 the finale (0x43194), 10 Grim Garten.
-	/// Daybreak II (5): 0 normal, 4 at 0x41874 (checked against the descriptions of 76 slots). None = one party at `lineup`
+	/// a party member's mark after the list: 1 byte (DB1, DB2) or u32 (Horizon), see `seat_flag`
 	///
-	/// DB2, Horizon: отрядов несколько — (где номер текущего u32, начало отрядов, шаг); отряд = начало + номер × шаг.
-	/// Horizon (11): 0 — Van, 1 — Rean, 2 — Kevin, 8 — финал (0x43194), 10 — Grim Garten. DB2 (5): 0 — обычный, 4 — 0x41874
-	/// (сверено с описаниями 76 слотов). None — один отряд по `lineup`
+	/// отметка участника отряда за списком: 1 байт (DB1, DB2) или u32 (Horizon) — см. `seat_flag`
+	pub lineup_flag: usize,
+	/// DB2, Horizon: there are several parties: (where the number of the current one is, u32; start of the parties; step); party = start + number * step.
+	/// Horizon (11): 0: Van, 1: Rean, 2: Kevin, 8: Grim Garten (0x43194), 9 and 10: apparently Grim Garten of Rean's and Kevin's routes.
+	/// DB2 (5): 0: ordinary, 4: 0x41874. None: one party at `lineup`
+	///
+	/// DB2, Horizon: отрядов несколько — (где номер текущего u32, начало отрядов, шаг); отряд = начало + номер × шаг. Horizon (11): 0 — Van,
+	/// 1 — Rean, 2 — Kevin, 8 — Grim Garten (0x43194), 9 и 10 — похоже, Grim Garten путей Rean и Kevin. DB2 (5): 0 — обычный,
+	/// 4 — 0x41874. None — один отряд по `lineup`
 	pub party_sel: Option<(usize, usize, usize)>,
 	/// difficulty: the battle one as u32 (0 Very Easy ... 4 Nightmare), 4 bytes before it the field one (1 Easy, 2 Normal, 3 Hard);
 	/// checked on saves written at each difficulty (Daybreak save115-119, Daybreak II save105-109, Horizon save080-084)
@@ -605,10 +601,12 @@ pub struct Profile {
 	///
 	/// кого можно поставить в отряд: (номер t_name, запись)
 	pub addable: &'static [(u32, usize)],
-	/// guests the game controls in battle
+	/// who can be added to the party (t_name numbers, in order), which of them are guests and which are hidden (visible with the "Show hidden characters" tick in About)
 	///
-	/// гости, которыми в бою управляет игра
-	pub npc_guests: &'static [u32],
+	/// кого можно добавить в отряд (номера t_name, по порядку), кто из них гость и кто спрятан — виден с галкой «Показывать скрытых персонажей» в «О программе»
+	pub cast: &'static [u32],
+	pub guests: &'static [u32],
+	pub cast_hidden: &'static [u32],
 	/// portraits (faces.bin) in data.dat
 	///
 	/// портреты (faces.bin) в data.dat
@@ -665,6 +663,7 @@ pub static DB1: Profile = Profile {
 	stat_shift: 0,
 	playtime: db1::PLAYTIME,
 	lineup: db1::LINEUP,
+	lineup_flag: 1,
 	party_sel: None,
 	difficulty: 0x11038,
 	equip: db1::CHAR_EQUIP,
@@ -683,7 +682,9 @@ pub static DB1: Profile = Profile {
 	lgc_digits: ([339.0, 114.0, 218.0, 56.0], "123450"),
 	record_chr: &db1::RECORD_CHR,
 	addable: &db1::ADDABLE,
-	npc_guests: &db1::NPC_GUESTS,
+	cast: &[0, 1, 2, 3, 6, 4, 10, 5, 11, 12, 62, 15, 9, 107, 13, 14, 7, 8, 63],
+	guests: &[7, 8, 9, 13, 14, 15, 63, 107],
+	cast_hidden: &[7, 8, 9, 13, 14, 15, 63, 107],
 	faces: db1::FACES,
 	icons: db1::ICONS,
 	items_tsv: db1::ITEMS_TSV,
@@ -716,6 +717,7 @@ pub static DB2: Profile = Profile {
 	stat_shift: 0,
 	playtime: db2::PLAYTIME,
 	lineup: db2::LINEUP,
+	lineup_flag: 1,
 	party_sel: Some((0x41934, 0x41554, 0xC8)),
 	difficulty: 0x41038,
 	equip: db2::CHAR_EQUIP,
@@ -734,7 +736,9 @@ pub static DB2: Profile = Profile {
 	lgc_digits: ([690.0, 618.0, 324.0, 56.0], "012345678"),
 	record_chr: &db2::RECORD_CHR,
 	addable: &db2::ADDABLE,
-	npc_guests: &db2::NPC_GUESTS,
+	cast: &[0, 1, 2, 3, 6, 4, 10, 11, 9, 19, 12, 17, 18, 151, 152, 8, 63, 149, 15, 7, 14, 13],
+	guests: &[7, 13, 14],
+	cast_hidden: &[7, 13, 14, 15],
 	faces: db2::FACES,
 	icons: db2::ICONS,
 	items_tsv: db2::ITEMS_TSV,
@@ -767,6 +771,7 @@ pub static HZ: Profile = Profile {
 	stat_shift: 4,
 	playtime: hz::PLAYTIME,
 	lineup: hz::LINEUP,
+	lineup_flag: 4,
 	party_sel: Some((0x43624, 0x42554, 0x188)),
 	difficulty: 0x42038,
 	equip: hz::CHAR_EQUIP,
@@ -785,7 +790,9 @@ pub static HZ: Profile = Profile {
 	lgc_digits: ([690.0, 618.0, 324.0, 56.0], "012345678"),
 	record_chr: &hz::RECORD_CHR,
 	addable: &hz::ADDABLE,
-	npc_guests: &hz::NPC_GUESTS,
+	cast: &[0, 3, 11, 12, 4, 10, 6, 20, 21, 22, 17, 18, 24, 23, 151, 152, 63, 8, 5, 62, 1, 19, 2, 159, 9, 149, 169, 173, 15, 7, 104, 14, 107, 98, 99, 13, 158],
+	guests: &[7, 13, 14, 104, 107, 158],
+	cast_hidden: &[7, 13, 14, 15, 98, 99, 104, 107, 158],
 	faces: hz::FACES,
 	icons: hz::ICONS,
 	items_tsv: hz::ITEMS_TSV,
@@ -959,6 +966,12 @@ pub fn set_dlc_opened(g: &Profile, d: &mut [u8], id: u32, opened: bool) {
 	if opened { d[o] |= m } else { d[o] &= !m }
 }
 
+/// DLC set: only its items. 1: the set's items get its amounts (what is already there isn't reduced), 0: their amounts are 0. The "box opened" bit is not
+/// touched: without the DLC owned the game would see a mark of a set that can't exist. Without the DLC the game doesn't give the set, the editor puts its contents in.
+///
+/// Набор DLC: только его предметы. 1 — предметы набора получают его количество (больше уже имеющегося не убавляется), 0 — их количество 0.
+/// Бит «коробка открыта» не трогается: без купленного DLC игра видела бы отметку набора, которого быть не может. Без DLC игра
+/// набор не выдаёт — содержимое кладёт редактор.
 pub fn set_dlc(g: &Profile, d: &mut [u8], _id: u32, items: &[(usize, u32)], on: bool) {
 	for &(it, n) in items {
 		if it > g.item_max_id || g.items + it * 4 + 4 > d.len() {
@@ -969,6 +982,9 @@ pub fn set_dlc(g: &Profile, d: &mut [u8], _id: u32, items: &[(usize, u32)], on: 
 	}
 }
 
+/// The set is received: the game opened the box (the bit) or all its items are in the inventory (the editor put them there).
+///
+/// Набор получен: коробку открыла игра (бит) или все его предметы лежат в инвентаре (положил редактор).
 pub fn dlc_received(g: &Profile, d: &[u8], id: u32, items: &[(usize, u32)]) -> bool {
 	dlc_opened(g, d, id) || (!items.is_empty() && items.iter().all(|&(it, n)| it <= g.item_max_id && item_count(g, d, it) >= n.min(item_max(g))))
 }
@@ -1189,6 +1205,28 @@ pub fn lgc_level(g: &Profile, k: usize, points: u32) -> (usize, Option<u32>) {
 	(g.lgc_first + i, s.get(i + 1).map(|&n| n - points))
 }
 
+/// Level together with the share of points to the next one: the corner of the L.G.C. triangle.
+///
+/// Уровень вместе с долей очков до следующего — вершина треугольника L.G.C.
+pub fn lgc_exact(g: &Profile, k: usize, points: u32) -> f32 {
+	let (lv, rest) = lgc_level(g, k, points);
+	let s = g.lgc_steps[k];
+	let i = lv - g.lgc_first;
+	match rest {
+		None => lv as f32,
+		Some(_) => lv as f32 + points.saturating_sub(s[i]) as f32 / (s[i + 1] - s[i]) as f32,
+	}
+}
+
+/// Corner of the L.G.C. triangle, a share of the axis: the scale has six notches (0.115 + 0.157 per step), the highest level is at the sixth. Daybreak
+/// (0…5): zero is at the first notch, between the notches it is the share of points to the next level.
+///
+/// Вершина треугольника L.G.C. — доля оси: на шкале шесть засечек (0,115 + 0,157 на шаг), наибольший уровень — на шестой. Daybreak
+/// (0…5): ноль — на первой, между засечками — доля очков до следующего уровня.
+pub fn lgc_part(exact: f32, max: usize, least: f32) -> f32 {
+	(0.9 - 0.157 * (max as f32 - exact.min(max as f32))).max(least)
+}
+
 /// The highest L.G.C. level in this game.
 ///
 /// Наибольший уровень L.G.C. в этой игре.
@@ -1216,17 +1254,18 @@ pub fn set_lgc(g: &Profile, d: &mut [u8], k: usize, v: u32) {
 	set_u32(d, o, hi | (v & 0x3FFF_FFFF));
 }
 
-/// Party line-up in order (t_name numbers).
-/// Where the current party is in the save: in Daybreak II and Horizon the party with the current number, otherwise `lineup`.
+/// Members of the party in order (t_name numbers). Where the current party is: in DB2 and Horizon the party with the current number, otherwise
+/// `lineup`. A party record: u32 seats (DB2, Horizon), 64 x u16 numbers, 64 marks.
 ///
 /// Состав отряда по порядку (номера t_name).
 /// Где в сохранении текущий отряд: в DB2 и Horizon — отряд с текущим номером, иначе `lineup`.
+/// Запись отряда: u32 мест (DB2, Horizon), 64 × u16 номера, 64 отметки.
 fn lineup_at(g: &Profile, d: &[u8]) -> usize {
 	match g.party_sel {
 		Some((sel, base, step)) => {
 			let k = (u32_at(d, sel) & 0x3FFF_FFFF) as usize;
 			let o = base + k * step;
-			if k < 16 && o + db1::LINEUP_MAX * 2 <= d.len() { o } else { g.lineup }
+			if k < 16 && o + db1::LINEUP_MAX * (2 + g.lineup_flag) <= d.len() { o } else { g.lineup }
 		}
 		None => g.lineup,
 	}
@@ -1248,19 +1287,321 @@ pub fn set_difficulty(g: &Profile, d: &mut [u8], command: u32, field: u32) {
 	set_u32(d, g.difficulty - 4, f);
 }
 
+/// The General notebook of whoever is played in this save. Horizon: the route u32 0x43624: 0: Van, 1: Rean, 2: Kevin; in the finale (8) and Grim
+/// Garten (10) by the first in the party (t_name 20: Rean, 23: Kevin, otherwise Van). Daybreak II: 1: Swin and Nadia if the first in the
+/// party is Swin (17) or Nadia (18), otherwise 0: Van. Daybreak: 0.
+///
+/// Записная книжка «Общего» — того, кем играют в этом сохранении. Horizon: маршрут u32 0x43624 — 0 Van, 1 Rean, 2 Kevin; в финале (8) и
+/// Grim Garten (10) — по первому в отряде (t_name 20 Rean, 23 Kevin, иначе Van). Daybreak II: 1 — Swin и Nadia, если первый в отряде
+/// Swin (17) или Nadia (18), иначе 0 — Van. Daybreak — 0.
+pub fn notebook(g: &Profile, d: &[u8]) -> usize {
+	let lead = lineup(g, d).first().copied();
+	match g.dir {
+		"Horizon" => match u32_at(d, 0x43624) & 0x3FFF_FFFF {
+			k @ 0..=2 => k as usize,
+			_ => match lead {
+				Some(20) => 1,
+				Some(23) => 2,
+				_ => 0,
+			},
+		},
+		"Daybreak-2" => usize::from(matches!(lead, Some(17 | 18))),
+		_ => 0,
+	}
+}
+
 pub fn lineup(g: &Profile, d: &[u8]) -> Vec<u32> {
 	let at = lineup_at(g, d);
 	(0..db1::LINEUP_MAX).map(|i| u16::from_le_bytes([d[at + i * 2], d[at + i * 2 + 1]])).take_while(|&v| v != 0xFFFF).map(u32::from).collect()
 }
 
-/// Write the party line-up: the rest of the list is 0xFFFF.
+/// A party member's mark: after the list (64 x u16) there are 64 marks, a byte each in DB1 and DB2, a u32 each in Horizon (the same number as the third argument of party_join in the scripts).
 ///
-/// Записать состав отряда: остаток списка — 0xFFFF.
+/// Отметка участника отряда: за списком (64 × u16) — 64 отметки, DB1 и DB2 по байту, Horizon по u32 (то же число, что третий аргумент party_join в сценах).
+pub mod seat_flag {
+	/// guest who acts alone in battle (Zin, Fie in DB1); not in Party Lineup
+	///
+	/// гость, в бою действует сам (Zin, Fie в DB1); в Party Lineup его нет
+	pub const GUEST: u32 = 1;
+	/// only walks along with the party; in Horizon an Extra seat (Towa, Lapis), can't be put in battle
+	///
+	/// только идёт с отрядом; в Horizon — место Extra (Towa, Lapis), поставить в бой нельзя
+	pub const WALK: u32 = 2 | 4;
+	/// guest controlled by the player (Elaine in DB1), an ordinary seat
+	///
+	/// гость под управлением игрока (Elaine в DB1) — обычное место
+	pub const PLAYABLE: u32 = 8;
+	/// lock: can't be removed from the seat (Van in Horizon)
+	///
+	/// замок: убрать с места нельзя (Van в Horizon)
+	pub const LOCK: u32 = 32;
+	/// in the list but away from the party: Reserve in Party Lineup, pale, can't be chosen (DB2)
+	///
+	/// в списке, но сейчас не с группой: в Party Lineup — Reserve, бледный, выбрать нельзя (DB2)
+	pub const AWAY: u32 = 0x40;
+	/// Horizon, an Extra seat: the mark the game gives Towa and Lapis (2 + 4 + 256)
+	///
+	/// Horizon, место Extra: такую отметку игра ставит Towa и Lapis (2 + 4 + 256)
+	pub const EXTRA: u32 = 262;
+}
+
+/// Guest/Extra seats to the right of "In party": there are two, like the Extra seats of Party Lineup in Horizon; if the save has more guests, all of them are shown. Anyone can be placed there except Van.
+///
+/// Места Guest/Extra справа в «В отряде» — их два, как мест Extra в Party Lineup у Horizon; гостей в сохранении больше — показаны все. Поставить можно любого, кроме Van.
+pub const EXTRA_SLOTS: usize = 2;
+
+/// Who can be placed only in the Guest/Extra seats: Towa (169) and Lapis (173) in Horizon.
+///
+/// Кого можно поставить только на места Guest/Extra: Horizon — Towa (169) и Lapis (173).
+pub fn extra_only(g: &Profile) -> &'static [u32] {
+	if g.dir == "Horizon" { &[169, 173] } else { &[] }
+}
+
+/// Where a party member is in the game's menu (Party Lineup).
+///
+/// Где участник отряда в меню игры (Party Lineup).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Seat {
+	Attack,
+	Support,
+	Reserve,
+	Away,
+	Walk,
+	Guest,
+}
+
+impl Seat {
+	/// Whether the editor can move them: everyone except guests and those only walking along (the game places them). Someone away from the party can get a seat too, the mark is then removed (`set_lineup_placed`).
+	///
+	/// Можно ли переставлять в редакторе: всех, кроме гостей и только идущих с отрядом (их ставит игра). «Сейчас не с группой» тоже можно поставить на место — отметка снимается (`set_lineup_placed`).
+	pub fn movable(self) -> bool {
+		matches!(self, Seat::Attack | Seat::Support | Seat::Reserve | Seat::Away)
+	}
+}
+
+/// Members of the current party in order: t_name number and mark (`seat_flag`).
+///
+/// Участники текущего отряда по порядку: номер t_name и отметка (`seat_flag`).
+pub fn lineup_entries(g: &Profile, d: &[u8]) -> Vec<(u32, u32)> {
+	let at = lineup_at(g, d);
+	lineup(g, d).into_iter().enumerate().map(|(i, c)| (c, flag_at(g, d, at, i))).collect()
+}
+
+fn flag_at(g: &Profile, d: &[u8], at: usize, i: usize) -> u32 {
+	let o = at + db1::LINEUP_MAX * 2 + i * g.lineup_flag;
+	if g.lineup_flag == 4 { u32_at(d, o) } else { d[o] as u32 }
+}
+
+fn set_flag_at(g: &Profile, d: &mut [u8], at: usize, i: usize, v: u32) {
+	let o = at + db1::LINEUP_MAX * 2 + i * g.lineup_flag;
+	if g.lineup_flag == 4 { set_u32(d, o, v) } else { d[o] = v as u8 }
+}
+
+/// How many seats of the party are open (u32, 4 bytes before the list; party_set_max_count in the scripts): DB2 and Horizon. DB1 doesn't have this field: None (everyone there except guests has a seat).
+///
+/// Сколько мест в отряде открыто (u32 за 4 байта до списка; party_set_max_count в сценах): DB2 и Horizon. В DB1 этого поля
+/// нет — None (там все, кроме гостей, на местах).
+pub fn lineup_open(g: &Profile, d: &[u8]) -> Option<usize> {
+	g.party_sel.map(|_| (u32_at(d, lineup_at(g, d) - 4) & 0x3FFF_FFFF) as usize)
+}
+
+/// The party never has more seats: 4 in battle and 4 in support.
+///
+/// Больше мест в отряде не бывает: 4 в бою и 4 в поддержке.
+pub const PLACES_MAX: usize = 8;
+
+/// Set the number of open seats (DB2, Horizon; nothing in DB1, which has no such field): 8 at most, the field's high bits stay. The game sets it by the story and may change it in the next scene.
+///
+/// Задать число открытых мест (DB2, Horizon; у DB1 поля нет — ничего): не больше 8, старшие биты поля — как были. Игра ставит его сама по сюжету и может снова поменять на следующей сцене.
+pub fn set_lineup_open(g: &Profile, d: &mut [u8], m: usize) {
+	if g.party_sel.is_none() {
+		return;
+	}
+	let o = lineup_at(g, d) - 4;
+	let hi = u32_at(d, o) & 0xC000_0000;
+	set_u32(d, o, hi | m.min(PLACES_MAX) as u32);
+}
+
+/// Who can be added to the party (t_name number, record): `cast`; those without a record: `no_record`.
+///
+/// Кого можно добавить в отряд (номер t_name, запись) — `cast`; без записи — `no_record`.
+pub fn candidates(g: &Profile) -> Vec<(u32, usize)> {
+	let mut v = g.addable.to_vec();
+	for (k, c) in g.record_chr.iter().enumerate() {
+		if let Some(c) = *c
+			&& !v.iter().any(|a| a.0 == c)
+		{
+			v.push((c, k));
+		}
+	}
+	g.cast.iter().filter_map(|&c| v.iter().find(|a| a.0 == c).copied()).collect()
+}
+
+/// Story flag: bits in a row from the address 0xC, in all three games.
+///
+/// Флаг сюжета: биты подряд с адреса 0xC, у всех трёх игр.
+fn story_flag(d: &[u8], f: usize) -> bool {
+	d.get(0xC + (f >> 3)).is_some_and(|b| b >> (f & 7) & 1 != 0)
+}
+
+/// "This is New Game+": set in all the slots with carried-over data and in no ordinary one. Next to it are 305: opened from the start by the system, 306: "levels and equipment carried over" (with it the game doesn't raise the level of those who join the party): the tick doesn't touch them.
+///
+/// «Это новая игра+»: стоит во всех слотах с перенесёнными данными и ни в одном обычном. Рядом 305 — открытые с начала системы, 306 — «уровни и снаряжение перенесены» (с ним игра не поднимает уровень тем, кто приходит в отряд): их галка не трогает.
+pub const NG_PLUS: usize = 304;
+
+pub fn ng_plus(d: &[u8]) -> bool {
+	story_flag(d, NG_PLUS)
+}
+pub fn set_ng_plus(d: &mut [u8], on: bool) {
+	if let Some(b) = d.get_mut(0xC + (NG_PLUS >> 3)) {
+		let m = 1u8 << (NG_PLUS & 7);
+		*b = if on { *b | m } else { *b & !m };
+	}
+}
+
+/// Daybreak, "Collected Geneses": which of the seven photos are visible: the Genesis is found (the end-of-chapter flag, t_notemenu NoteChapterMenu +4).
+///
+/// Daybreak, «Collected Geneses»: какие из семи фото видны — Геннезис найден (флаг конца главы, t_notemenu NoteChapterMenu +4).
+pub fn geneses1(d: &[u8]) -> [bool; 7] {
+	[10067, 10373, 10983, 12079, 13071, 15103, 16091].map(|f| story_flag(d, f))
+}
+
+/// Daybreak II, "Collected Geneses" of the notebook, as the game shows them.
+///
+/// Daybreak II, «Collected Geneses» блокнота — как показывает игра.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Geneses {
+	/// the 8th Genesis: 0: none, 1: one part, 2: two, 3: whole (t_notemenu.tbl, NoteGenesisData)
+	///
+	/// 8-й Геннезис: 0 — нет, 1 — одна часть, 2 — две, 3 — целый (t_notemenu.tbl, NoteGenesisData)
+	pub eighth: usize,
+	/// which ones (1st … 8th) are taken away: the game draws them twice as dark
+	///
+	/// какие (1-й … 8-й) забраны: игра рисует их вдвое темнее
+	pub taken: [bool; 8],
+	/// finale: all the photos are old, black and white
+	///
+	/// финал: все фото старые, чёрно-белые
+	pub old: bool,
+}
+
+/// After Nemeth Island (flag 18151) the Geneses 2–8 are taken away and come back one by one; the 1st is always bright. The flags are from the script `system`, the function NoteMenuGenesisState the notebook calls.
+///
+/// После острова Немет (флаг 18151) Геннезисы 2–8 забраны и возвращаются по одному; 1-й яркий всегда. Флаги — сцена system, функция NoteMenuGenesisState, которую зовёт блокнот.
+pub fn geneses(d: &[u8]) -> Geneses {
+	const BACK: [usize; 7] = [18177, 18185, 18205, 18211, 18195, 18211, 18216];
+	let f = |n| story_flag(d, n);
+	let whole = f(18151);
+	let mut taken = [false; 8];
+	for (t, back) in taken[1..].iter_mut().zip(BACK) {
+		*t = whole && !f(back);
+	}
+	Geneses { eighth: if whole { 3 } else if f(18089) { 2 } else { f(18043) as usize }, taken, old: f(18250) && !f(18257) }
+}
+
+/// Those of `cast` without a record of their own in the save (the game has their battle skills, t_skill): Kurogane and Ixs in Horizon. They have no level or equipment, only their number goes to the party (`join` isn't called for them); the game may crash with them, the window marks them with "⚠".
+///
+/// Кто из `cast` без своей записи в сохранении (боевые приёмы в игре есть, t_skill): Horizon — Kurogane и Ixs. Уровня и снаряжения у
+/// них нет, в отряд пишется только номер (`join` для них не зовётся); игра с ними может упасть — в окне пометка «⚠».
+pub fn no_record(g: &Profile) -> &'static [u32] {
+	if g.dir == "Horizon" { &[13, 158] } else { &[] }
+}
+
+/// A party member's mark by the t_name number (the first one with it); nothing if they aren't in the party.
+///
+/// Отметка участника отряда по номеру t_name (первого с этим номером); нет его в отряде — ничего.
+pub fn set_lineup_flag(g: &Profile, d: &mut [u8], c: u32, f: u32) {
+	let at = lineup_at(g, d);
+	if let Some(i) = lineup(g, d).iter().position(|&x| x == c) {
+		set_flag_at(g, d, at, i, f);
+	}
+}
+
+/// Give seats to exactly the first `placed` of those who can be moved (DB2, Horizon; DB1 has no seat field: None): their 0x40 mark "away from the
+/// party" is removed; as many seats are open as are taken if the reserve still has someone the game would seat itself (without 0x40: the
+/// game seats the first M without marks, `seats`), and if the reserve has only those away from the party, no fewer than before.
+/// Returns the number of open seats.
+///
+/// Поставить на места ровно первых `placed` из тех, кого можно переставлять (DB2, Horizon; у DB1 поля мест нет — None): у них
+/// снимается отметка 0x40 «сейчас не с группой»; мест открыто столько, сколько поставлено, если в запасе остался тот, кого игра
+/// иначе поставила бы сама (без 0x40: игра ставит первых M без отметок — `seats`), а если в запасе только «не с группой» —
+/// не меньше прежнего. Возвращает число открытых мест.
+pub fn set_lineup_placed(g: &Profile, d: &mut [u8], placed: usize) -> Option<usize> {
+	let open = lineup_open(g, d)?;
+	let entries = lineup_entries(g, d);
+	let st = seats(&entries, Some(open));
+	let at = lineup_at(g, d);
+	let movable: Vec<usize> = (0..entries.len()).filter(|&i| st[i].movable()).collect();
+	let placed = placed.min(movable.len()).min(PLACES_MAX);
+	for &i in &movable[..placed] {
+		set_flag_at(g, d, at, i, entries[i].1 & !seat_flag::AWAY);
+	}
+	let left = movable[placed..].iter().any(|&i| entries[i].1 & seat_flag::AWAY == 0);
+	let m = if left { placed } else { open.max(placed) };
+	set_lineup_open(g, d, m);
+	Some(m)
+}
+
+/// Places of the members (parallel to `entries`) as the game shows them: first the marks (0x40: Away, 1: guest, 2/4: only walks along); the rest in
+/// order: the first four in battle, then support up to `open` seats (8 at most), the others in reserve. `open` = None (DB1): there is no
+/// reserve, everyone after the first four is in support.
+///
+/// Места участников (параллельно `entries`), как их показывает игра: сначала отметки — 0x40 Away, 1 гость, 2/4 только идёт; остальные по
+/// порядку — первые четыре в бою, дальше поддержка до `open` мест (не больше 8), остальные — запас. `open` = None (DB1): запаса
+/// нет, все после четырёх — поддержка.
+pub fn seats(entries: &[(u32, u32)], open: Option<usize>) -> Vec<Seat> {
+	let places = open.map_or(usize::MAX, |m| m.min(8));
+	let mut n = 0;
+	entries
+		.iter()
+		.map(|&(_, f)| {
+			if f & seat_flag::AWAY != 0 {
+				Seat::Away
+			} else if f & seat_flag::GUEST != 0 {
+				Seat::Guest
+			} else if f & seat_flag::WALK != 0 {
+				Seat::Walk
+			} else {
+				n += 1;
+				match n {
+					k if k > places => Seat::Reserve,
+					k if k <= db1::LINEUP_ACTIVE => Seat::Attack,
+					_ => Seat::Support,
+				}
+			}
+		})
+		.collect()
+}
+
+/// The new order of those who can be moved (`moved`) into the full list: the others (guests, Away, only walking along) keep their places in the list, the moved ones take the remaining places in the new order, the extra ones go to the end.
+///
+/// Новый порядок тех, кого можно переставлять (`moved`), — в полный список: остальные (гости, Away, только идущие) остаются на
+/// своих местах списка, переставляемые занимают остальные места по новому порядку, лишние — в конец.
+pub fn merge_lineup(entries: &[(u32, u32)], seats: &[Seat], moved: &[u32]) -> Vec<u32> {
+	let mut next = moved.iter().copied();
+	let mut out: Vec<u32> = entries.iter().zip(seats).filter_map(|(&(c, _), s)| if s.movable() { next.next() } else { Some(c) }).collect();
+	out.extend(next);
+	out
+}
+
+/// Write the party: the rest of the list is 0xFFFF. A mark goes with its character (from the previous place), a new one has 0; marks after the end of the list are not touched (the game doesn't clear them either).
+///
+/// Записать состав отряда: остаток списка — 0xFFFF. Отметка переходит вместе с человеком (с прежнего его места),
+/// у нового — 0; отметки за концом списка не трогаются (игра их тоже не чистит).
 pub fn set_lineup(g: &Profile, d: &mut [u8], ids: &[u32]) {
+	let old = lineup_entries(g, d);
+	let mut used = vec![false; old.len()];
+	let at = lineup_at(g, d);
 	for i in 0..db1::LINEUP_MAX {
 		let v = ids.get(i).map_or(0xFFFF, |&c| c as u16);
-		let at = lineup_at(g, d);
 		d[at + i * 2..at + i * 2 + 2].copy_from_slice(&v.to_le_bytes());
+		if let Some(&c) = ids.get(i) {
+			let f = old.iter().enumerate().position(|(k, e)| !used[k] && e.0 == c).map_or(0, |k| {
+				used[k] = true;
+				old[k].1
+			});
+			set_flag_at(g, d, at, i, f);
+		}
 	}
 }
 
@@ -1496,6 +1837,21 @@ pub fn faces_atlas(atlas: &[u8], tsv: &str, cell: u32) -> std::collections::Hash
 		m.insert(id, png.clone());
 	}
 	m
+}
+
+/// The character `c` (record `k`) who isn't there yet by the story: the level `lv`, its EXP and the stats they would have in the game (`growth`). The starting equipment is already counted in the record and isn't lost.
+///
+/// Персонаж `c` (запись `k`), которого по сюжету ещё нет: уровень `lv`, опыт этого уровня и параметры, какие были бы у него в игре (`growth`). Стартовое снаряжение в записи уже учтено — не теряется.
+pub fn join(g: &Profile, d: &mut [u8], c: u32, k: usize, lv: u32) {
+	let at = chr_at(g, k);
+	set_u32(d, at, lv);
+	let key = g.items_tsv.trim_end_matches("items.tsv");
+	if let Some(w) = crate::growth::parse(table(&format!("{key}growth.tsv"))).iter().find(|w| w.id == c) {
+		if u32_at(d, at - 4) & 0xFFFF == 0xFFFF {
+			set_u32(d, at - 4, c);
+		}
+		crate::growth::set_level(d, at, &crate::growth::Fields { ep: 16 + g.stat_shift }, w, lv);
+	}
 }
 
 /// Who is in a character record: the owner of the equipped weapon, otherwise by joining order.
@@ -1742,28 +2098,23 @@ pub struct EnemyNums {
 	pub spd: u32,
 }
 
-/// The game's calculation: base + the integer part of growth*level (f32), percentages with the fraction dropped.
-/// Daybreak / Daybreak II: the level from the table, HP and SPD x difficulty (Nightmare 120 / 110). Horizon: level = Base Lv + 2,
-/// x BattleEnemyLevelStatusAdjust, HP from the fractional value. Checked: 6 Daybreak and 5 Daybreak II enemies on Nightmare,
-/// 17 Horizon enemies on Normal (levels 5-68).
+/// The game's calculation: integer part of the base + integer part of growth*level (f32), the percentages one after another, the fraction is
+/// dropped each time. DB1/DB2: the level is from the table, HP and SPD x difficulty (Nightmare 120 / 110). Horizon: level = Base Lv + 2,
+/// x difficulty (hp_multiplier: Nightmare 150) and x BattleEnemyLevelStatusAdjust.
 ///
-/// Расчёт игры: основа + целая часть роста·уровень (f32), проценты с отбрасыванием дроби. DB1/DB2: уровень — из таблицы,
-/// HP и SPD × сложность (Nightmare 120 / 110). Horizon: уровень = Base Lv + 2, × BattleEnemyLevelStatusAdjust, HP — от
-/// дробного значения. Сверено: DB1 6, DB2 5 врагов Nightmare, Horizon 17 врагов Normal (уровни 5–68).
+/// Расчёт игры: целая часть основы + целая часть роста·уровень (f32), проценты — по очереди, дробь отбрасывается каждый раз. DB1/DB2:
+/// уровень — из таблицы, HP и SPD × сложность (Nightmare 120 / 110). Horizon: уровень = Base Lv + 2, × сложность (hp_multiplier:
+/// Nightmare 150) и × BattleEnemyLevelStatusAdjust.
 pub fn enemy_nums(b: &Battle, e: &Enemy, diff: u32, level: u32) -> EnemyNums {
 	let x = |p: (f32, f32)| (p.1 * level as f32) as u64 + p.0 as u64;
 	let pct = |v: u64, p: u32| v * p as u64 / 100;
 	let t = b.turn.get(&diff).copied().unwrap_or([100, 100]);
 	let key = b.adj.keys().any(|k| k.0 == Some(diff)).then_some(diff);
 	let (lo, hi) = b.adj.keys().filter(|k| k.0 == key).fold((u32::MAX, 0), |(a, z), k| (a.min(k.1), z.max(k.1)));
-	let a = b.adj.get(&(key, level.clamp(lo.min(hi), hi))).copied();
+	let a = b.adj.get(&(key, level.clamp(lo.min(hi), hi))).copied().unwrap_or([100; 4]);
 	let [hp, st, df, at, ad, sp] = e.p;
-	let hp = match a {
-		Some(a) => ((hp.0 + hp.1 * level as f32) * a[0] as f32 / 100.0) as u64,
-		None => x(hp),
-	};
-	let a = a.unwrap_or([100; 4]);
-	EnemyNums { hp: pct(hp, t[0]) as u32, str: pct(x(st), a[1]) as u32, def: x(df) as u32, ats: pct(x(at), a[2]) as u32, adf: x(ad) as u32, spd: pct(pct(x(sp), t[1]), a[3]).min(999) as u32 }
+	let hp = pct(pct(x(hp), t[0]), a[0]);
+	EnemyNums { hp: hp as u32, str: pct(x(st), a[1]) as u32, def: x(df) as u32, ats: pct(x(at), a[2]) as u32, adf: x(ad) as u32, spd: pct(pct(x(sp), t[1]), a[3]).min(999) as u32 }
 }
 
 /// Achievement (t_achievement).

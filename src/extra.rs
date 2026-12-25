@@ -31,6 +31,9 @@ fn stream(seed: u64, n: usize) -> Vec<u8> {
 	out
 }
 
+/// All the letters are capitals (and there is at least one): only then the window opens.
+///
+/// Все буквы заглавные (и хотя бы одна есть) — только тогда окно открывается.
 fn caps(text: &str) -> bool {
 	text.chars().any(char::is_uppercase) && !text.chars().any(char::is_lowercase)
 }
@@ -64,6 +67,9 @@ fn seal() -> u64 {
 	h
 }
 
+/// Call it as the first line of main: the program doesn't start without this data.
+///
+/// Вызывать первой строкой main: без этих данных программа не запускается.
 #[allow(dead_code)]
 pub fn init() {
 	if std::hint::black_box(DATA).len() != 2 || seal() != std::hint::black_box(SEAL) {
@@ -71,6 +77,9 @@ pub fn init() {
 	}
 }
 
+/// Call it right after the search field: checks what was typed and shows the window.
+///
+/// Вызывать сразу после поля поиска: проверяет введённое и показывает окно.
 pub fn watch(ctx: &egui::Context, text: &mut String) {
 	let id = egui::Id::new(0x5EC2_E7u32);
 	if let Some(v) = open(text) {

@@ -1,12 +1,14 @@
+//! Fishing tab of Sky 2nd, like the game's notebook: one list on the left (Fish Caught, folders Small, Medium, Large), the sheet on the right
+//! (fishnote_sky2.webp, coordinates are points of the game's 1920x1080 screen), the fish are cut from screenshots (fish_sky2.webp, 630x456).
+//!
+//! Вкладка «Рыбалка» Sky 2nd — по книжке игры: слева один список (Fish Caught, папки Small, Medium, Large), справа лист
+//! (fishnote_sky2.webp, координаты — точки экрана игры 1920×1080), рыбы — вырезки со снимков (fish_sky2.webp, 630×456).
+
 use super::*;
 
 const INK: Color32 = Color32::from_rgb(33, 80, 115);
 const SOFT: Color32 = Color32::from_rgb(75, 105, 130);
 const LINE: Color32 = Color32::from_rgb(150, 160, 168);
-/// paper under a fish icon: the fish are dark
-///
-/// бумага под значком рыбы: рыбы тёмные
-const PAPER: Color32 = Color32::from_rgb(238, 238, 236);
 const ROW: f32 = 48.0;
 /// the sheet with its frame; its top left corner in pixels of the game's screen
 ///
@@ -29,6 +31,10 @@ const CELL_LOCK: u32 = 104;
 /// Рисунки вкладки: лист и часть картинки, занятая рыбой (для значка в списке). Сами рыбы — по одной (fish.dat).
 pub(super) struct FishArt {
 	note: egui::TextureHandle,
+	/// sheet for the dark theme (graphite): another window theme, another sheet
+	///
+	/// лист для тёмной темы (графитовый) — другая тема окна, другой лист
+	dark: bool,
 	used: std::cell::RefCell<std::collections::HashMap<usize, Rect>>,
 }
 
@@ -69,10 +75,14 @@ impl App {
 	}
 
 	fn fish_art(&mut self, ctx: &egui::Context) -> bool {
+		let dark = self.pal.dark;
+		if self.fish_art.as_ref().is_some_and(|a| a.dark != dark) {
+			self.fish_art = None;
+		}
 		if self.fish_art.is_none()
-			&& let Some(note) = super::pack_image(&format!("{}/note.webp", super::sky_folder(Sky::Second)))
+			&& let Some(note) = super::pack_image(&format!("{}/fishing/note-{}.webp", super::sky_folder(Sky::Second), if dark { "graphite" } else { "light" })).or_else(|| super::pack_image(&format!("{}/note.webp", super::sky_folder(Sky::Second))))
 		{
-			self.fish_art = Some(FishArt { note: ctx.load_texture("fishnote", premultiplied(&note), FACE_TEX), used: Default::default() });
+			self.fish_art = Some(FishArt { note: ctx.load_texture("fishnote", premultiplied(&note), FACE_TEX), dark, used: Default::default() });
 		}
 		self.fish_art.is_some()
 	}
@@ -109,7 +119,7 @@ impl App {
 		let h = ui.available_height();
 		let mut sel = self.fish_sel;
 		let sheet = |ui: &egui::Ui, area: Rect| {
-			ui.painter().rect_filled(area, 8, p.surface);
+			ui.painter().rect_filled(area, 5, p.surface);
 			let k = (area.width() / BOOK.x).min(area.height() / BOOK.y);
 			let book = Rect::from_center_size(area.center(), BOOK * k);
 			let c = Canvas { pt: ui.painter_at(book), tex: &art.note, o: book.min, base: ORIGIN, k };
@@ -122,7 +132,7 @@ impl App {
 		let list_w = if ui.available_width() < 760.0 { (ui.available_width() * 0.34).clamp(200.0, 290.0) } else { 290.0 };
 		ui.horizontal_top(|ui| {
 			ui.allocate_ui_with_layout(Vec2::new(list_w, h), egui::Layout::top_down(egui::Align::Min), |ui| {
-				egui::Frame::new().fill(p.surface).corner_radius(8).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+				egui::Frame::new().fill(p.surface).corner_radius(5).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
 					ui.set_min_size(Vec2::new(list_w - 16.0, h - 16.0));
 					egui::ScrollArea::vertical().id_salt("flist").auto_shrink([false, false]).show(ui, |ui| {
 						ui.spacing_mut().item_spacing.y = 4.0;
@@ -154,7 +164,7 @@ impl App {
 									}
 									let (r, resp) = list_row(ui, &p, ROW, tab != 0 && sel == i);
 									let q = Rect::from_min_size(r.min + Vec2::new(4.0, 4.0), Vec2::new(80.0, ROW - 8.0));
-									ui.painter().rect_filled(q, 4, if on { PAPER } else { PAPER.gamma_multiply(0.45) });
+									ui.painter().rect_filled(q, 5, fish_tile(&p, on));
 									if ui.is_rect_visible(q)
 										&& let Some(t) = self.pics.pack(ctx, &fish_file(i), FACE_TEX, premultiplied)
 									{
@@ -212,6 +222,7 @@ impl App {
 	///
 	/// Fish Caught: счёт по размерам и удочки с подходящей наживкой.
 	fn fish_page(&self, ui: &mut egui::Ui, c: &Canvas, atlas: &Option<egui::TextureHandle>, d: &[u8], counts: [(u32, u32, u32); 3], edits: &mut Vec<Edit>) {
+		let (ink, soft) = if self.pal.dark { (Color32::from_rgb(229, 238, 245), Color32::from_rgb(170, 190, 207)) } else { (INK, SOFT) };
 		let g = self.profile();
 		const E: f32 = 50.0;
 		let (xs, ys) = ([(500.0, 500.0 + E, 461.0, 461.0 + E), (500.0 + E, 750.0 - E, 461.0 + E, 1782.0 - E), (750.0 - E, 750.0, 1782.0 - E, 1782.0)], [(940.0, 940.0 + E, 177.0, 177.0 + E), (940.0 + E, 1190.0 - E, 177.0 + E, 977.0 - E), (1190.0 - E, 1190.0, 977.0 - E, 977.0)]);
@@ -220,33 +231,33 @@ impl App {
 				c.img([a, e, b, f], c.rect(x0, y0, x1, y1));
 			}
 		}
-		c.text(1118.0, 255.0, Align2::CENTER_CENTER, "Angler", 21.0, SOFT, false);
-		c.text(1118.0, 295.0, Align2::CENTER_CENTER, "Estelle Bright", 37.0, INK, false);
+		c.text(1118.0, 255.0, Align2::CENTER_CENTER, "Angler", 21.0, soft, false);
+		c.text(1118.0, 295.0, Align2::CENTER_CENTER, "Estelle Bright", 37.0, ink, false);
 		rule(c, 673.0, 1563.0, 316.0);
 		for (n, (title, x0)) in [("Types Caught", 558.0), ("Number Caught", 1160.0)].into_iter().enumerate() {
-			c.text(x0 + 8.0, 375.0, Align2::LEFT_CENTER, title, 22.0, SOFT, false);
+			c.text(x0 + 8.0, 375.0, Align2::LEFT_CENTER, title, 22.0, soft, false);
 			line(c, x0, x0 + 525.0, 387.0);
 			for (k, (name, x)) in fish::KINDS.iter().zip(counts).enumerate() {
 				let y = 409.0 + k as f32 * 40.0;
 				icon(c, atlas, CELL_FISH + k as u32, x0 + 22.0, y, 36.0);
-				c.text(x0 + 44.0, y, Align2::LEFT_CENTER, &if n == 0 { format!("{name} Fish") } else { format!("{name} Fish (Total)") }, 28.0, INK, false);
+				c.text(x0 + 44.0, y, Align2::LEFT_CENTER, &if n == 0 { format!("{name} Fish") } else { format!("{name} Fish (Total)") }, 28.0, ink, false);
 				if n == 0 {
-					c.text(1027.0, y, Align2::RIGHT_CENTER, &format!("{}/", x.0), 29.0, INK, false);
-					c.text(1078.0, y, Align2::RIGHT_CENTER, &x.2.to_string(), 24.0, INK, false);
+					c.text(1027.0, y, Align2::RIGHT_CENTER, &format!("{}/", x.0), 29.0, ink, false);
+					c.text(1078.0, y, Align2::RIGHT_CENTER, &x.2.to_string(), 24.0, ink, false);
 				} else {
-					c.text(1668.0, y, Align2::RIGHT_CENTER, &x.1.to_string(), 28.0, INK, false);
+					c.text(1668.0, y, Align2::RIGHT_CENTER, &x.1.to_string(), 28.0, ink, false);
 				}
 				line(c, x0, x0 + 525.0, y + 18.0);
 			}
 		}
-		c.text(566.0, 576.0, Align2::LEFT_CENTER, "Rod List", 22.0, SOFT, false);
-		c.text(968.0, 576.0, Align2::LEFT_CENTER, "Usable Bait", 22.0, SOFT, false);
+		c.text(566.0, 576.0, Align2::LEFT_CENTER, "Rod List", 22.0, soft, false);
+		c.text(968.0, 576.0, Align2::LEFT_CENTER, "Usable Bait", 22.0, soft, false);
 		line(c, 558.0, 1685.0, 587.0);
 		let most = self.rods.iter().map(|r| r.baits.len()).max().unwrap_or(0);
 		for (n, rod) in self.rods.iter().enumerate() {
 			let y = 610.0 + n as f32 * 40.0;
 			let on = fish::has_rod(g, d, rod.item);
-			let col = if on { INK } else { LINE };
+			let col = if on { ink } else { LINE };
 			c.check_paper(c.rect(520.0, y - 13.0, 546.0, y + 13.0), on, false);
 			if let Some(t) = atlas {
 				c.pt.image(t.id(), Rect::from_center_size(c.at(580.0, y - 2.0), Vec2::splat(34.0 * c.k)), atlas_uv(t, CELL_ROD), if on { Color32::WHITE } else { Color32::from_white_alpha(110) });
@@ -267,19 +278,21 @@ impl App {
 	///
 	/// Карточка рыбы — экран игры: слева рыба и заметка, справа ранги с наградами.
 	fn fish_card(&self, ui: &mut egui::Ui, c: &Canvas, atlas: &Option<egui::TextureHandle>, d: &[u8], i: usize, edits: &mut Vec<Edit>) {
+		let (ink, soft) = if self.pal.dark { (Color32::from_rgb(229, 238, 245), Color32::from_rgb(170, 190, 207)) } else { (INK, SOFT) };
 		let f = &self.fish[i];
 		let r = fish::rec(d, i);
 		let on = r.caught > 0;
 		icon(c, atlas, CELL_FISH + f.kind as u32, 538.0, 206.0, 46.0);
-		c.fit(572.0, 206.0, Align2::LEFT_CENTER, self.fish_name(f.item), 38.0, 500.0, INK, true);
+		c.fit(572.0, 206.0, Align2::LEFT_CENTER, self.fish_name(f.item), 38.0, 500.0, ink, true);
 		rule(c, 498.0, 1744.0, 231.0);
 		let field = |ui: &mut egui::Ui, b: Rect, dv: egui::DragValue<'_>| {
 			let mut ch = ui.new_child(egui::UiBuilder::new().max_rect(b));
 			let v = ch.visuals_mut();
-			v.override_text_color = Some(INK);
-			v.extreme_bg_color = Color32::from_rgb(252, 252, 250);
+			v.override_text_color = Some(ink);
+			let wf = if self.pal.dark { Color32::from_rgb(55, 61, 70) } else { Color32::from_rgb(252, 252, 250) };
+			v.extreme_bg_color = wf;
 			for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
-				w.weak_bg_fill = Color32::from_rgb(252, 252, 250);
+				w.weak_bg_fill = wf;
 				w.bg_fill = w.weak_bg_fill;
 				w.bg_stroke = Stroke::new(1.0_f32, LINE);
 			}
@@ -289,11 +302,11 @@ impl App {
 			ch.add_sized(b.size(), dv.speed(0.0)).on_hover_cursor(egui::CursorIcon::Text)
 		};
 		let (mut n, mut v) = (r.caught, r.record);
-		c.text(1250.0, 209.0, Align2::RIGHT_CENTER, "Number Caught", 23.0, SOFT, false);
+		c.text(1250.0, 209.0, Align2::RIGHT_CENTER, "Number Caught", 23.0, soft, false);
 		field(ui, c.rect(1264.0, 181.0, 1356.0, 225.0), egui::DragValue::new(&mut n).clamp_existing_to_range(false).range(0..=9999).speed(0.0));
-		c.text(1392.0, 209.0, Align2::LEFT_CENTER, "Best Record", 23.0, SOFT, false);
+		c.text(1392.0, 209.0, Align2::LEFT_CENTER, "Best Record", 23.0, soft, false);
 		field(ui, c.rect(1524.0, 181.0, 1654.0, 225.0), egui::DragValue::new(&mut v).clamp_existing_to_range(false).range(if on { f.min } else { 0.0 }..=f.max).speed(0.0).max_decimals(1).custom_formatter(|v, _| format!("{:.1}", (v * 10.0 + 0.001).floor() / 10.0)));
-		c.text(1666.0, 209.0, Align2::LEFT_CENTER, "Rege", 25.0, SOFT, false);
+		c.text(1666.0, 209.0, Align2::LEFT_CENTER, "Rege", 25.0, soft, false);
 		if (n, v) != (r.caught, r.record) {
 			if n == r.caught && v > 0.0 {
 				n = n.max(1);
@@ -304,12 +317,12 @@ impl App {
 		if let Some(t) = self.pics.pack(c.pt.ctx(), &fish_file(i), FACE_TEX, premultiplied) {
 			c.pt.image(t.id(), c.rect(PIC[0], PIC[1], PIC[2], PIC[3]), UV_ALL, if on { Color32::WHITE } else { Color32::from_black_alpha(130) });
 		}
-		c.text(481.0, 755.0, Align2::LEFT_CENTER, "Notes", 20.0, SOFT, false);
+		c.text(481.0, 755.0, Align2::LEFT_CENTER, "Notes", 20.0, soft, false);
 		for k in 0..6 {
 			line(c, 474.0, 1074.0, 767.0 + k as f32 * 40.0);
 		}
 		for (k, t) in f.desc.lines().enumerate() {
-			c.fit(477.0, 789.0 + k as f32 * 40.0, Align2::LEFT_CENTER, t, 27.0, 594.0, INK, false);
+			c.fit(477.0, 789.0 + k as f32 * 40.0, Align2::LEFT_CENTER, t, 27.0, 594.0, ink, false);
 		}
 		for (k, (letter, lo, hi)) in f.ranks().into_iter().enumerate() {
 			let y = [312.0, 552.0, 791.0][k];
@@ -320,16 +333,16 @@ impl App {
 					edits.push(Edit::RankA(i, !r.rank_a));
 				}
 			}
-			c.text(1158.0, y + 3.0, Align2::LEFT_CENTER, "Size Rank", 20.0, SOFT, false);
-			c.text(1285.0, y, Align2::CENTER_CENTER, letter, 32.0, SOFT, false);
-			c.text(1330.0, y + 3.0, Align2::LEFT_CENTER, "Length", 21.0, SOFT, false);
-			c.text(1488.0, y, Align2::RIGHT_CENTER, &format!("{lo:.1}"), 28.0, INK, true);
+			c.text(1158.0, y + 3.0, Align2::LEFT_CENTER, "Size Rank", 20.0, soft, false);
+			c.text(1285.0, y, Align2::CENTER_CENTER, letter, 32.0, soft, false);
+			c.text(1330.0, y + 3.0, Align2::LEFT_CENTER, "Length", 21.0, soft, false);
+			c.text(1488.0, y, Align2::RIGHT_CENTER, &format!("{lo:.1}"), 28.0, ink, true);
 			match hi {
-				None => c.text(1494.0, y + 3.0, Align2::LEFT_CENTER, "Rege or Higher", 20.0, SOFT, false),
+				None => c.text(1494.0, y + 3.0, Align2::LEFT_CENTER, "Rege or Higher", 20.0, soft, false),
 				Some(hi) => {
-					c.text(1504.0, y + 3.0, Align2::CENTER_CENTER, "~", 20.0, SOFT, false);
-					c.text(1604.0, y, Align2::RIGHT_CENTER, &format!("{hi:.1}"), 28.0, INK, true);
-					c.text(1612.0, y + 3.0, Align2::LEFT_CENTER, "Rege", 20.0, SOFT, false);
+					c.text(1504.0, y + 3.0, Align2::CENTER_CENTER, "~", 20.0, soft, false);
+					c.text(1604.0, y, Align2::RIGHT_CENTER, &format!("{hi:.1}"), 28.0, ink, true);
+					c.text(1612.0, y + 3.0, Align2::LEFT_CENTER, "Rege", 20.0, soft, false);
 				}
 			}
 			line(c, 1122.0, 1757.0, y + 19.0);
@@ -342,21 +355,21 @@ impl App {
 			};
 			if !got {
 				icon(c, atlas, CELL_LOCK, 1293.0, y + 118.0, 48.0);
-				c.text(1321.0, y + 120.0, Align2::LEFT_CENTER, &format!("Catch Rank {letter} Fish"), 28.0, INK, true);
+				c.text(1321.0, y + 120.0, Align2::LEFT_CENTER, &format!("Catch Rank {letter} Fish"), 28.0, ink, true);
 				ui.interact(c.rect(1122.0, y + 28.0, 1757.0, y + 188.0), ui.id().with(("rank_lock", i, k)), Sense::hover()).on_hover_text(format!("{name}  × {}", f.counts[k]));
 				continue;
 			}
 			icon(c, atlas, item.map_or(0, |x| x.icon), 1271.0, y + 63.0, 36.0);
-			c.text(1293.0, y + 62.0, Align2::LEFT_CENTER, name, 31.0, INK, true);
-			let w = c.pt.layout_no_wrap(name.to_string(), c.font(31.0, true), INK).size().x / c.k;
-			c.text(1313.0 + w, y + 66.0, Align2::LEFT_CENTER, "×", 26.0, SOFT, false);
-			c.text(1339.0 + w, y + 64.0, Align2::LEFT_CENTER, &f.counts[k].to_string(), 30.0, INK, true);
+			c.text(1293.0, y + 62.0, Align2::LEFT_CENTER, name, 31.0, ink, true);
+			let w = c.pt.layout_no_wrap(name.to_string(), c.font(31.0, true), ink).size().x / c.k;
+			c.text(1313.0 + w, y + 66.0, Align2::LEFT_CENTER, "×", 26.0, soft, false);
+			c.text(1339.0 + w, y + 64.0, Align2::LEFT_CENTER, &f.counts[k].to_string(), 30.0, ink, true);
 			line(c, 1243.0, 1635.0, y + 94.0);
 			line(c, 1243.0, 1635.0, y + 175.0);
 			for (j, &v) in f.sepith[k].iter().enumerate() {
 				let x = 1269.0 + j as f32 * 48.0;
 				icon(c, atlas, CELL_SEPITH + j as u32, x, y + 124.0, 40.0);
-				c.text(x, y + 158.0, Align2::CENTER_CENTER, &v.to_string(), 24.0, INK, false);
+				c.text(x, y + 158.0, Align2::CENTER_CENTER, &v.to_string(), 24.0, ink, false);
 			}
 		}
 	}

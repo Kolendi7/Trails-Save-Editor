@@ -104,7 +104,16 @@ pub struct Profile {
 	/// записи персонажей, которые известны: (номер записи, номер t_name). Основные — как строки t_name (Tita — 5-я
 	/// запись, но номер t_name 6), гости узнаны по крафтам (28xx — Anelace, 33xx — Kurt и т. д.)
 	pub records: &'static [(usize, u32)],
-	pub playable: &'static [u32],
+	/// the other records of the save: temporary companions and residents (record number, t_name number, the game's name): the number is in the record itself, a u32 before the level. The games differ: 122 is Nial in the 1st and Lady Hilda in the 2nd
+	///
+	/// остальные записи сохранения — временные спутники и жители (номер записи, номер t_name, имя как в игре): номер лежит в самой записи, u32 перед уровнем. Номера у игр разные: 122 — Nial в 1st и Lady Hilda во 2nd
+	pub extra: &'static [(usize, u32, &'static str)],
+	/// who can be added to the party, which of them are guests and which are hidden (visible with the "Show hidden characters" tick in About); t_name numbers
+	///
+	/// кого можно добавить в отряд, кто из них гость и кто спрятан — виден с галкой «Показывать скрытых персонажей» в «О программе»; номера t_name
+	pub cast: &'static [u32],
+	pub guests: &'static [u32],
+	pub hidden: &'static [u32],
 	/// party line-up: u16 t_name numbers, ending with 0xFFFF; the first four are in battle
 	///
 	/// состав отряда: u16 номеров t_name, конец — 0xFFFF; первые четверо — в бою
@@ -142,8 +151,25 @@ pub const LINEUP_MAX: usize = 32;
 /// первые места состава — в бою
 pub const LINEUP_ACTIVE: usize = 4;
 
+/// A guest: marked in the list, or not in the list at all (such a one can only be removed).
+///
+/// Гость — отмечен в списке или не из списка (такого можно только убрать).
 pub fn is_guest(g: &Profile, tid: u32) -> bool {
-	tid >= 100 && !g.playable.contains(&tid)
+	g.guests.contains(&tid) || !g.cast.contains(&tid)
+}
+
+/// All the character records: (record number, t_name number): the main ones, controlled guests and the others.
+///
+/// Все записи персонажей: (номер записи, номер t_name) — основные, управляемые гости и остальные.
+pub fn all_records(g: &Profile) -> impl Iterator<Item = (usize, u32)> + '_ {
+	g.records.iter().copied().chain(g.extra.iter().map(|&(r, t, _)| (r, t)))
+}
+
+/// Name by the t_name number in this game.
+///
+/// Имя по номеру t_name в этой игре.
+pub fn who_in(g: &Profile, tid: u32) -> &'static str {
+	g.extra.iter().find(|x| x.1 == tid).map_or_else(|| who(tid), |x| x.2)
 }
 
 pub fn who(tid: u32) -> &'static str {
@@ -239,6 +265,9 @@ pub fn set_dlc_opened(g: &Profile, d: &mut [u8], id: u32, opened: bool) {
 	}
 }
 
+/// DLC set: only its items. 1: the set's items get its amounts (what is already there isn't reduced), 0: their amounts are 0. The "set received" bit is not touched, only the game with the DLC owned sets it. Without the DLC the game doesn't give the set, the editor puts its contents in.
+///
+/// Набор DLC: только его предметы. 1 — предметы набора получают его количество (больше уже имеющегося не убавляется), 0 — их количество 0. Бит «набор получен» не трогается — его ставит только игра с купленным DLC. Без DLC игра набор не выдаёт — содержимое кладёт редактор.
 pub fn set_dlc(g: &Profile, d: &mut [u8], _id: u32, items: &[(usize, u32)], on: bool) {
 	for &(it, n) in items {
 		if it > g.item_max_id || g.items + it * 4 + 4 > d.len() {
@@ -249,32 +278,38 @@ pub fn set_dlc(g: &Profile, d: &mut [u8], _id: u32, items: &[(usize, u32)], on: 
 	}
 }
 
+/// The set is received: the game marked it (the bit) or all its items are in the inventory (the editor put them there).
+///
+/// Набор получен: отметила игра (бит) или все его предметы в инвентаре (положил редактор).
 pub fn dlc_received(g: &Profile, d: &[u8], id: u32, items: &[(usize, u32)]) -> bool {
 	dlc_opened(g, d, id) || (!items.is_empty() && items.iter().all(|&(it, n)| it <= g.item_max_id && g.items + it * 4 + 4 <= d.len() && item_count(g, d, it) >= n))
 }
 
 pub fn record_of(g: &Profile, tid: u32) -> Option<usize> {
-	g.records.iter().find(|r| r.1 == tid).map(|r| r.0)
+	all_records(g).find(|r| r.1 == tid).map(|r| r.0)
 }
 
 pub fn rec_at(g: &Profile, rec: usize) -> usize {
 	g.chars + rec * g.char_size
 }
 
-/// A character who is not in the story yet: the record is empty (HP and max HP 0); in the game the character is "dead", and
-/// outside battle the game over screen comes at once. HP, max HP, EP, max EP, CP, max CP, STR, DEF, ATS, ADF, SPD (the u32
-/// values 2 to 12, see Profile::chars) are set to 200; level and EXP are left alone.
+/// A character who isn't there yet by the story: their record has level and HP 0, in the game they are "dead" and outside battle the game over screen comes at once. So the level `lv` is set with its EXP and the stats they would have in the game (`growth`). 13 residents have no t_status row in the game, they get 200 of each.
 ///
-/// Персонаж, которого по сюжету ещё нет: его запись пустая (HP и макс. HP 0) — в игре он «мёртв», и вне боя
-/// сразу экран проигрыша. Ставим HP, макс. HP, EP, макс. EP, CP, макс. CP, STR, DEF, ATS, ADF,
-/// SPD (числа u32 со 2-го по 12-е, см. Profile::chars) по 200; уровень и опыт не трогаем.
-pub fn fill_unjoined(g: &Profile, d: &mut [u8], rec: usize) {
-	let dst = rec_at(g, rec);
-	if dst + 13 * 4 > d.len() {
+/// Персонаж, которого по сюжету ещё нет: в его записи уровень и HP 0 — в игре он «мёртв», и вне боя сразу экран проигрыша. Ставим уровень `lv`, опыт этого уровня и параметры, какие были бы у него в игре (`growth`). У 13 жителей строки t_status в игре нет — им по 200.
+pub fn join(g: &Profile, d: &mut [u8], tid: u32, lv: u32) {
+	let Some(rec) = record_of(g, tid) else { return };
+	let at = rec_at(g, rec);
+	if at + 17 * 4 > d.len() {
 		return;
 	}
+	if let Some(w) = crate::growth::parse(table(&format!("{}_growth.tsv", key(g.game)))).iter().find(|w| w.id == tid) {
+		crate::growth::set_level(d, at, &crate::growth::Fields { ep: 16 }, w, lv);
+		return;
+	}
+	set_u32(d, at, lv);
+	set_u32(d, at + 4, crate::growth::exp_at(lv, 1.0));
 	for k in 2..13 {
-		set_u32(d, dst + k * 4, 200);
+		set_u32(d, at + k * 4, 200);
 	}
 }
 
@@ -339,7 +374,10 @@ pub static SKY1: Profile = Profile {
 	items_tsv: "sky1_items.tsv",
 	names: &["Estelle", "Joshua", "Scherazard", "Olivier", "Kloe", "Tita", "Agate", "Zin"],
 	records: &[(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 6), (6, 5), (7, 7), (22, 101), (23, 100)],
-	playable: &[],
+	extra: &[(8, 122, "Nial"), (9, 123, "Dorothy"), (10, 10007, "Luke"), (11, 10005, "Pat"), (12, 10058, "Mine Chief Garton"), (13, 10507, "Hart"), (14, 116, "Professor Alba"), (15, 146, "Jill"), (16, 10073, "Orvid"), (17, 131, "Professor Russell"), (18, 12083, "Sister Ellen"), (19, 126, "Lila"), (20, 121, "Lady Hilda"), (21, 11506, "Antoine")],
+	cast: &[0, 1, 2, 3, 4, 6, 5, 7, 101, 100],
+	guests: &[101, 100],
+	hidden: &[101, 100],
 	lineup: 0x41454,
 	rec_crafts: 360,
 	rec_quartz: 552,
@@ -356,7 +394,7 @@ pub static SKY2: Profile = Profile {
 	size: 0x20BD50,
 	chars: 0x114594,
 	char_size: 672,
-	char_count: 28,
+	char_count: 40,
 	items: 0x128A44,
 	item_max_id: 4498,
 	bp: 0x51054,
@@ -392,7 +430,10 @@ pub static SKY2: Profile = Profile {
 	items_tsv: "sky2_items.tsv",
 	names: &["Estelle", "Joshua", "Scherazard", "Olivier", "Kloe", "Tita", "Agate", "Zin"],
 	records: &[(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 6), (6, 5), (7, 7), (22, 101), (23, 100), (24, 106), (25, 119), (26, 107), (27, 112)],
-	playable: &[101, 106, 107, 112, 119],
+	extra: &[(8, 123, "Nial"), (9, 124, "Dorothy"), (10, 10007, "Luke"), (11, 10005, "Pat"), (12, 10058, "Mine Chief Garton"), (13, 10507, "Hart"), (15, 147, "Jill"), (16, 10073, "Orvid"), (17, 132, "Professor Russell"), (18, 12083, "Sister Ellen"), (19, 127, "Lila"), (20, 122, "Lady Hilda"), (21, 11506, "Antoine"), (28, 11002, "Jimmy"), (29, 158, "Renne"), (30, 104, "Don"), (31, 105, "Kyle"), (32, 10071, "Milano"), (33, 10061, "Bones"), (34, 10063, "Pilm"), (35, 10064, "Heine"), (36, 11081, "Mick"), (37, 165, "Estelle (chr5344)"), (38, 121, "Duke Dunan"), (39, 110, "Butler Phillip")],
+	cast: &[0, 1, 2, 3, 4, 6, 5, 7, 101, 106, 119, 107, 112, 100, 104, 105],
+	guests: &[100, 104, 105],
+	hidden: &[100, 104, 105],
 	lineup: 0x51454,
 	rec_crafts: 360,
 	rec_quartz: 552,
@@ -629,6 +670,27 @@ pub fn story_flag(d: &[u8], f: usize) -> bool {
 	d.get(0xC + f / 8).is_some_and(|b| b >> (f % 8) & 1 == 1)
 }
 
+/// "This is New Game+": set in all the slots with carried-over data and in no ordinary one. Next to it: +1: "levels carried over" (with it the game doesn't set the level of those who join the party), +4: "stronger enemies", chosen when New Game+ starts; the tick doesn't touch them.
+///
+/// «Это новая игра+»: стоит во всех слотах с перенесёнными данными и ни в одном обычном. Рядом: +1 — «уровни перенесены» (с ним игра не ставит уровень тем, кто приходит в отряд), +4 — «враги сильнее», это выбирают при начале новой игры+; их галка не трогает.
+fn ng_flag(g: &Profile) -> usize {
+	match g.game {
+		Sky::First => 304,
+		Sky::Second => 404,
+	}
+}
+
+pub fn ng_plus(g: &Profile, d: &[u8]) -> bool {
+	story_flag(d, ng_flag(g))
+}
+pub fn set_ng_plus(g: &Profile, d: &mut [u8], on: bool) {
+	let f = ng_flag(g);
+	if let Some(b) = d.get_mut(0xC + f / 8) {
+		let m = 1u8 << (f % 8);
+		*b = if on { *b | m } else { *b & !m };
+	}
+}
+
 /// Enemy level bonus as the story goes on: the first set flag of its list.
 ///
 /// Прибавка к уровню врага по ходу сюжета: первый поставленный флаг его списка.
@@ -700,15 +762,9 @@ pub fn mon_logged(g: &Profile, d: &[u8], id: usize) -> bool {
 	d[o] != 0 || d[o + 1] != 0
 }
 
-/// New Game+: enemies are 50 levels higher, and the game writes level +50 to the journal (Sky 1st save017-043: entries of
-/// enemies met again are "table + 50"). No separate flag was found in the save, so it is recognised from the journal itself.
-/// Sky 2nd: +75 (checked on 64 saves of 2nd: in New Game+ the difference is 73-76, since the encounter level there differs from
-/// the table by 1-2; without New Game+ the difference is at most 50).
+/// New Game+: the enemies are 50 levels higher (75 in Sky 2nd) and the game writes the level with this addition to the journal, which is how it is recognised. It is a separate setting of New Game+ (flag 308 in the 1st, 408 in the 2nd, chosen when it starts), the editor doesn't change it.
 ///
-/// Новая игра+: враги на 50 уровней выше, и игра пишет в журнал уровень +50 (Sky 1st save017–043: записи заново
-/// встреченных — «таблица + 50»). Отдельного флага в сохранении не найдено — узнаём по самому журналу.
-/// Sky 2nd — +75 (сверено по 64 сохранениям 2nd: в новой игре+ прибавка 73–76 — уровень встречи там
-/// отличается от таблицы на 1–2, без новой игры+ разница не больше 50).
+/// Новая игра+: враги на 50 уровней выше (в Sky 2nd на 75), и игра пишет в журнал уровень с этой прибавкой — по нему и узнаём. Это своя настройка новой игры+ (флаг 308 у 1st и 408 у 2nd, выбирается при её начале), редактор её не меняет.
 pub fn ng_plus_levels(g: &Profile) -> u32 {
 	match g.game {
 		Sky::First => 50,

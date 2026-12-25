@@ -1,4 +1,6 @@
 Calvard-SaveEditor=0.1
 Crossbell-SaveEditor=0.1
 Liberl-SaveEditor=0.1
+Erebonia-SaveEditor=0.1
+Nayuta-SaveEditor=0.1
 suffix=
